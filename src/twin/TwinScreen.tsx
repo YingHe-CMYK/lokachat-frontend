@@ -36,8 +36,17 @@ import ThoughtsPanel from "./ThoughtsPanel";
 import VisitorPreview from "./VisitorPreview";
 import ChatWorkspace from "./ChatWorkspace";
 import MemoryWorkspace from "./MemoryWorkspace";
-import AppsWorkspace from "./AppsWorkspace";
+import ContactsWorkspace from "./ContactsWorkspace";
+import PeoplePanel, { type PeoplePanelView } from "./PeoplePanel";
 import SettingsWorkspace from "./SettingsWorkspace";
+import {
+  INITIAL_CONTACTS,
+  runPeopleSearch,
+  type AudienceKind,
+  type ContactRecord,
+  type PersonCandidate,
+  type SearchResultBundle,
+} from "./peopleData";
 import { useTwinSession } from "./TwinSession";
 import FaceView, { readAvatar, type Avatar } from "./TwinAvatar";
 import { ConnectPanel } from "./Connect";
@@ -103,11 +112,26 @@ export default function TwinScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [deskOpen, setDeskOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [section, setSection] = useState<"chat" | "memory" | "apps" | "settings">(() => {
+  const [section, setSection] = useState<"chat" | "memory" | "contacts" | "settings">(() => {
     const p = new URLSearchParams(location.search).get("section");
-    return p === "memory" || p === "apps" || p === "settings" ? p : "chat";
+    return p === "memory" || p === "contacts" || p === "settings" ? p : "chat";
   });
   const [recallFocus, setRecallFocus] = useState<string[] | null>(null);
+  const [contacts, setContacts] = useState<ContactRecord[]>(INITIAL_CONTACTS);
+  const [activeContactId, setActiveContactId] = useState<string | null>(INITIAL_CONTACTS[0]?.id ?? null);
+  const [latestSearch, setLatestSearch] = useState<SearchResultBundle | null>(() => {
+    const panel = new URLSearchParams(location.search).get("panel");
+    return panel === "results" ? runPeopleSearch("Find seed investors backing AI subscription & growth rounds", "investors") : null;
+  });
+  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
+    const panel = new URLSearchParams(location.search).get("panel");
+    return panel === "lists" || panel === "results";
+  });
+  const [panelView, setPanelView] = useState<PeoplePanelView>(() => {
+    const panel = new URLSearchParams(location.search).get("panel");
+    return panel === "results" ? "results" : "lists";
+  });
+  const [panelWidth, setPanelWidth] = useState(400);
   const [tab, setTab] = useState<Tab>("sea");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -423,7 +447,117 @@ export default function TwinScreen() {
   const memoryOpen = seaExpanded && (tab === "sea" || tab === "decisions");
   const settingsOpen = seaExpanded && tab === "grants";
 
-  // Standalone Route 1 Minimalist Light 3-Page Workspace when inside a Twin session!
+  const handlePeopleSearch = (query: string, kind?: AudienceKind) => {
+    const bundle = runPeopleSearch(query, kind);
+    setLatestSearch(bundle);
+    setPanelView("results");
+    setPanelOpen(true);
+    setSection("chat");
+  };
+
+  const handleOpenPeopleLists = () => {
+    setPanelView("lists");
+    setPanelOpen(true);
+    setSection("chat");
+  };
+
+  const handleAddContact = (person: PersonCandidate, goal?: string) => {
+    const existing = contacts.find((c) => c.person.id === person.id);
+    if (existing) {
+      setActiveContactId(existing.id);
+      setPanelView("contact");
+      setPanelOpen(true);
+      return;
+    }
+    const id = `c_${person.id}_${Date.now()}`;
+    const created: ContactRecord = {
+      id,
+      person,
+      status: "draft_ready",
+      unread: false,
+      takeOver: false,
+      policy: "draft_review",
+      updatedAt: "Just now",
+      goal: goal || person.roleEn,
+      messages: [
+        {
+          id: `m_${Date.now()}`,
+          sender: "twin",
+          text: tr(
+            `外联草稿（待你确认）：你好 ${person.name}，看到你在 ${person.org} 的工作，我们正在推进 LokaChat AI 分身与相关合作，方便约 15 分钟简单聊聊吗？`,
+            `Draft ready (awaiting approval): Hi ${person.name} — saw your work at ${person.org}. We're building LokaChat Twin and would love to compare notes over a brief 15-min chat.`,
+          ),
+          at: "Just now",
+          status: "draft",
+        },
+      ],
+    };
+    setContacts((prev) => [created, ...prev]);
+    setActiveContactId(id);
+    setPanelView("contact");
+    setPanelOpen(true);
+  };
+
+  const handleToggleTakeOver = (contactId: string) => {
+    setContacts((prev) =>
+      prev.map((c) => (c.id === contactId ? { ...c, takeOver: !c.takeOver, unread: false } : c)),
+    );
+  };
+
+  const handleTogglePolicy = (contactId: string) => {
+    setContacts((prev) =>
+      prev.map((c) =>
+        c.id === contactId
+          ? { ...c, policy: c.policy === "draft_review" ? "auto_followup" : "draft_review" }
+          : c,
+      ),
+    );
+  };
+
+  const handleApproveDraft = (contactId: string, msgId: string) => {
+    setContacts((prev) =>
+      prev.map((c) =>
+        c.id === contactId
+          ? {
+              ...c,
+              status: "waiting",
+              unread: false,
+              updatedAt: "Just now",
+              messages: c.messages.map((m) => (m.id === msgId ? { ...m, status: "sent" } : m)),
+            }
+          : c,
+      ),
+    );
+  };
+
+  const handleSendContactMessage = (contactId: string, text: string) => {
+    setContacts((prev) =>
+      prev.map((c) =>
+        c.id === contactId
+          ? {
+              ...c,
+              status: "waiting",
+              unread: false,
+              updatedAt: "Just now",
+              messages: [
+                ...c.messages,
+                {
+                  id: `m_${Date.now()}`,
+                  sender: c.takeOver ? "me" : "twin",
+                  text,
+                  at: "Just now",
+                  status: "sent",
+                },
+              ],
+            }
+          : c,
+      ),
+    );
+  };
+
+  const unreadContactsCount = contacts.filter((c) => c.unread).length;
+
+  // Standalone Sapphire & Pearl Dark Glass Workspace aligned with Product Layout!
   if (phase === "thread" && thread && twinId && !profilePage) {
     return (
       <div className="tv2-root">
@@ -458,17 +592,22 @@ export default function TwinScreen() {
             </button>
             <button
               type="button"
-              className={`tv2-nav-btn${section === "apps" ? " active" : ""}`}
-              aria-current={section === "apps" ? "page" : undefined}
-              onClick={() => setSection("apps")}
+              className={`tv2-nav-btn${section === "contacts" ? " active" : ""}`}
+              aria-current={section === "contacts" ? "page" : undefined}
+              onClick={() => setSection("contacts")}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                <path d="M17.5 14v7M14 17.5h7" />
+                <circle cx="9" cy="8" r="3.2" />
+                <path d="M3.5 19c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
+                <circle cx="17" cy="9" r="2.4" />
+                <path d="M16.5 14.5c2 .2 3.5 1.4 4 3.8" />
               </svg>
-              <span>{tr("分身派驻", "Connected Apps")}</span>
+              <span>{tr("联系人", "Contacts")}</span>
+              {contacts.length > 0 && (
+                <span className={`tv2-rail-badge${unreadContactsCount > 0 ? " hot" : ""}`}>
+                  {contacts.length}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -497,24 +636,58 @@ export default function TwinScreen() {
 
         <main className="tv2-main">
           {section === "chat" && (
-            <ChatWorkspace
-              twinId={twinId}
-              thread={thread}
-              mode={mode}
-              level={level}
-              busy={busy}
-              live={live}
-              error={error}
-              onSay={say}
-              onOpenSettings={() => {
-                setSection("settings");
-                if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
-              }}
-              onInspectRecall={(ids) => {
-                setRecallFocus(ids);
-                setSection("memory");
-              }}
-            />
+            <div className={`tv2-chat-split${panelOpen ? " with-panel" : ""}`}>
+              <ChatWorkspace
+                twinId={twinId}
+                thread={thread}
+                mode={mode}
+                level={level}
+                busy={busy}
+                live={live}
+                error={error}
+                latestSearch={latestSearch}
+                panelOpen={panelOpen}
+                onSay={say}
+                onOpenSettings={() => {
+                  setSection("settings");
+                  if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
+                }}
+                onInspectRecall={(ids) => {
+                  setRecallFocus(ids);
+                  setSection("memory");
+                }}
+                onPeopleSearch={handlePeopleSearch}
+                onOpenPeopleLists={handleOpenPeopleLists}
+                onTogglePanel={() => {
+                  if (!panelOpen) {
+                    setPanelView(latestSearch ? "results" : "lists");
+                    setPanelOpen(true);
+                  } else {
+                    setPanelOpen(false);
+                  }
+                }}
+              />
+              {panelOpen && (
+                <PeoplePanel
+                  view={panelView}
+                  width={panelWidth}
+                  onResize={setPanelWidth}
+                  search={latestSearch}
+                  contacts={contacts}
+                  activeContactId={activeContactId}
+                  onChangeView={setPanelView}
+                  onSelectContact={(id) => {
+                    setActiveContactId(id);
+                    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));
+                  }}
+                  onAddContact={handleAddContact}
+                  onToggleTakeOver={handleToggleTakeOver}
+                  onApproveDraft={handleApproveDraft}
+                  onSendMessage={handleSendContactMessage}
+                  onClose={() => setPanelOpen(false)}
+                />
+              )}
+            </div>
           )}
           {section === "memory" && (
             <MemoryWorkspace
@@ -524,13 +697,19 @@ export default function TwinScreen() {
               onClearRecallFocus={() => setRecallFocus(null)}
             />
           )}
-          {section === "apps" && (
-            <AppsWorkspace
-              push={push}
-              onInspectMemoryNodes={(ids) => {
-                setRecallFocus(ids);
-                setSection("memory");
+          {section === "contacts" && (
+            <ContactsWorkspace
+              contacts={contacts}
+              selectedId={activeContactId}
+              onSelect={(id) => {
+                setActiveContactId(id);
+                setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));
               }}
+              onToggleTakeOver={handleToggleTakeOver}
+              onTogglePolicy={handleTogglePolicy}
+              onApproveDraft={handleApproveDraft}
+              onSendMessage={handleSendContactMessage}
+              onOpenPeopleLists={handleOpenPeopleLists}
             />
           )}
           {section === "settings" && (
@@ -571,7 +750,7 @@ export default function TwinScreen() {
                 type="button"
                 className="tv2-btn primary"
                 onClick={() => {
-                  setSection("apps");
+                  setSection("contacts");
                   push.dismissEvent();
                 }}
               >

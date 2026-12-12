@@ -4,6 +4,7 @@ import Orb, { type OrbMode } from "./Orb";
 import ThoughtsPanel from "./ThoughtsPanel";
 import { useTwinSession } from "./TwinSession";
 import { useTwinSpeech } from "./useTwinSpeech";
+import { detectPeopleIntent, type AudienceKind, type SearchResultBundle } from "./peopleData";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -14,9 +15,14 @@ export default function ChatWorkspace({
   busy,
   live,
   error,
+  latestSearch,
+  panelOpen,
   onSay,
   onOpenSettings,
   onInspectRecall,
+  onPeopleSearch,
+  onOpenPeopleLists,
+  onTogglePanel,
 }: {
   twinId: string;
   thread: Thread;
@@ -25,9 +31,14 @@ export default function ChatWorkspace({
   busy: boolean;
   live: { said: string; reply: string; typing: boolean } | null;
   error: string;
+  latestSearch: SearchResultBundle | null;
+  panelOpen: boolean;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
   onInspectRecall: (nodeIds: string[]) => void;
+  onPeopleSearch: (query: string, kind?: AudienceKind) => void;
+  onOpenPeopleLists: () => void;
+  onTogglePanel: () => void;
 }) {
   const { client } = useTwinSession();
   const [draft, setDraft] = useState("");
@@ -200,7 +211,16 @@ export default function ChatWorkspace({
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
+    const peopleKind = detectPeopleIntent(text);
+    if (peopleKind) {
+      onPeopleSearch(text, peopleKind);
+    }
     sendWithVoiceSync(text);
+  };
+
+  const quickSearch = (kind: AudienceKind, queryZh: string, queryEn: string) => {
+    const q = tr(queryZh, queryEn);
+    onPeopleSearch(q, kind);
   };
 
   const statusText =
@@ -220,25 +240,44 @@ export default function ChatWorkspace({
 
   return (
     <div className="tv2-chat-page">
+      <div className="tv2-chat-topbar">
+        <div className="tv2-chat-top-spacer" />
+        <div className="tv2-header-tools" role="group" aria-label={tr("快捷工具", "Twin shortcuts")}>
+          <button
+            type="button"
+            className={`tv2-tool-btn${inCall ? " on" : ""}`}
+            onClick={toggleVoiceCall}
+            title={inCall ? tr("结束语音通话", "Hang up voice call") : tr("开启全语音交流", "Start voice call")}
+            aria-label={inCall ? tr("结束语音通话", "Hang up voice call") : tr("开启全语音交流", "Start voice call")}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8.2 3.7h-3a1.7 1.7 0 0 0-1.7 1.9c.9 8 6.9 14 14.9 14.9a1.7 1.7 0 0 0 1.9-1.7v-3l-5-2-1.5 2a11.3 11.3 0 0 1-5.6-5.6l2-1.5z" />
+            </svg>
+            <span>{inCall ? tr("结束通话", "Hang up") : tr("语音通话", "Voice call")}</span>
+          </button>
+          <button
+            type="button"
+            className={`tv2-tool-btn${panelOpen ? " on" : ""}`}
+            onClick={onTogglePanel}
+            title={panelOpen ? tr("收起右侧找人面板", "Collapse people panel") : tr("打开右侧找人/名单面板", "Open people & lists panel")}
+            aria-label={tr("右侧面板", "People panel")}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+              <rect x="3.5" y="5" width="17" height="14" rx="2" />
+              <path d="M14.5 5v14" />
+            </svg>
+            <span>{tr("找人面板", "People")}</span>
+          </button>
+        </div>
+      </div>
+
       <div className="tv2-chat-head">
         <div className="tv2-orb-wrap">
           <Orb className="tv2-orb" mode={mode} level={level} />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-          <div className="tv2-presence-status" data-mode={mode}>
-            <i />
-            <span>{statusText}</span>
-          </div>
-          <button
-            type="button"
-            className={`tv2-filter-pill${inCall ? " on" : ""}`}
-            onClick={toggleVoiceCall}
-            title={tr("开启后保持语音通话待机：随时直接开口说话，说完自动发、分身自动语音回复，手动点此退出", "Persistent voice call: speak anytime, stays in standby when quiet, click to hang up")}
-          >
-            {inCall
-              ? tr("全语音交流 · 结束通话", "Voice call · Hang up")
-              : tr("全语音交流", "Voice call")}
-          </button>
+        <div className="tv2-presence-status" data-mode={mode}>
+          <i />
+          <span>{statusText}</span>
         </div>
         <ThoughtsPanel
           twinId={twinId}
@@ -313,68 +352,133 @@ export default function ChatWorkspace({
             </div>
           </>
         )}
+        {latestSearch && (
+          <div className="tv2-msg">
+            <div className="tv2-search-summary-card">
+              <div className="tv2-search-summary-top">
+                <strong>
+                  {tr(
+                    `已按条件找到 ${latestSearch.matches.length} 位候选人`,
+                    `Found ${latestSearch.matches.length} matched people`,
+                  )}
+                </strong>
+                <button type="button" className="tv2-inline-link" onClick={onTogglePanel}>
+                  {panelOpen ? tr("右侧已展开", "Open on right") : tr("在右侧展开详情 →", "Open in panel →")}
+                </button>
+              </div>
+              <p className="t-muted" style={{ margin: "3px 0 8px" }}>{latestSearch.query}</p>
+              <div className="t-chip-row">
+                {latestSearch.matches.slice(0, 3).map((m) => (
+                  <span key={m.id} className="t-chip">
+                    {m.name} · {m.org}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         {error && <p className="t-err" style={{ textAlign: "center" }}>{error}</p>}
         {speechStatusLine && (
           <p className="t-muted" style={{ textAlign: "center", fontSize: 12.5 }}>{speechStatusLine}</p>
         )}
       </div>
 
-      <form className="tv2-composer" onSubmit={submit}>
-        <button
-          type="button"
-          className="tv2-circle-btn"
-          title={tr("连接数据源或上传文件", "Connect sources or upload files")}
-          aria-label={tr("连接数据源", "Connect sources")}
-          onClick={onOpenSettings}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </button>
-        <input
-          ref={inputRef}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={tr("和分身说点什么…", "Write a message…")}
-          disabled={busy}
-        />
-        <button
-          type="button"
-          className={`tv2-circle-btn${recording ? " rec" : ""}`}
-          style={!canRecord ? { opacity: 0.5 } : undefined}
-          disabled={speechBusy}
-          title={
-            recording
-              ? tr("停止录音", "Stop recording")
-              : canRecord
-                ? tr("语音输入", "Voice input")
-                : tr("点击查看语音服务状态", "Voice input (click for status)")
-          }
-          aria-label={recording ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
-          onClick={handleMicClick}
-        >
-          {recording ? (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="6" width="12" height="12" rx="2.5" />
+      <div className="tv2-composer-dock">
+        <form className="tv2-composer" onSubmit={submit}>
+          <button
+            type="button"
+            className="tv2-circle-btn"
+            title={tr("连接数据源或上传文件", "Connect sources or upload files")}
+            aria-label={tr("连接数据源", "Connect sources")}
+            onClick={onOpenSettings}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
             </svg>
-          ) : (
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+          </button>
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")}
+            disabled={busy}
+          />
+          <button
+            type="button"
+            className={`tv2-circle-btn${recording ? " rec" : ""}`}
+            style={!canRecord ? { opacity: 0.5 } : undefined}
+            disabled={speechBusy}
+            title={
+              recording
+                ? tr("停止录音", "Stop recording")
+                : canRecord
+                  ? tr("语音输入", "Voice input")
+                  : tr("点击查看语音服务状态", "Voice input (click for status)")
+            }
+            aria-label={recording ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
+            onClick={handleMicClick}
+          >
+            {recording ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2.5" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="submit"
+            className="tv2-circle-btn send"
+            disabled={busy || !draft.trim()}
+            aria-label={tr("发送", "Send")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5M6 11l6-6 6 6" />
             </svg>
-          )}
-        </button>
-        <button
-          type="submit"
-          className="tv2-circle-btn send"
-          disabled={busy || !draft.trim()}
-          aria-label={tr("发送", "Send")}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 19V5M6 11l6-6 6 6" />
-          </svg>
-        </button>
-      </form>
+          </button>
+        </form>
+
+        <div className="tv2-people-bar" role="group" aria-label={tr("快捷找人入口", "Find people shortcuts")}>
+          <button
+            type="button"
+            className="tv2-starter-pill"
+            onClick={() => quickSearch("investors", "帮我找关注 AI 订阅制与早期增长融资的投资人", "Find seed investors backing AI subscription & growth rounds")}
+          >
+            {tr("找投资人", "Investors")}
+          </button>
+          <button
+            type="button"
+            className="tv2-starter-pill"
+            onClick={() => quickSearch("projects", "帮我找在做语音 AI 或算力工具的项目团队", "Find project teams building voice AI or GPU tools")}
+          >
+            {tr("找项目方", "Project teams")}
+          </button>
+          <button
+            type="button"
+            className="tv2-starter-pill"
+            onClick={() => quickSearch("partners", "帮我找有 ML 基础设施或产品冷启动经验的合作伙伴", "Find partners with ML infra or 0-to-1 product experience")}
+          >
+            {tr("找合作伙伴", "Partners")}
+          </button>
+          <button
+            type="button"
+            className="tv2-starter-pill"
+            onClick={() => quickSearch("users", "帮我找愿意体验 AI 分身并给反馈的早期内测用户", "Find early beta users willing to test an AI Twin workflow")}
+          >
+            {tr("找试用用户", "Users")}
+          </button>
+          <button
+            type="button"
+            className="tv2-starter-pill accent"
+            onClick={onOpenPeopleLists}
+          >
+            {tr("精选名单 ▾", "People lists ▾")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
