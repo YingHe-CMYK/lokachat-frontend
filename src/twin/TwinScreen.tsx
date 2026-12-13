@@ -11,7 +11,7 @@
  * retelling, the twin's own sentences, what it learned -- because the twin's voice is part of
  * the ledger, and a copy rephrased in the client would be a second, unsealed version of it.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type RegistrationDraft,
   type Digest,
@@ -45,8 +45,17 @@ import {
   type AudienceKind,
   type ContactRecord,
   type PersonCandidate,
-  type SearchResultBundle,
 } from "./peopleData";
+import {
+  createPeopleApi,
+  type EditableCriterion,
+  type EnrichedCandidate,
+  type LiveSearchResult,
+  type PeoplePlan,
+  type PeopleSchedule,
+  type RankingPref,
+  type ScheduleCadence,
+} from "./peopleApi";
 import { useTwinSession } from "./TwinSession";
 import FaceView, { readAvatar, type Avatar } from "./TwinAvatar";
 import { ConnectPanel } from "./Connect";
@@ -87,6 +96,57 @@ const composerHintText = (hint: ComposerHint) => {
 /** What it is saying right now, before the thread is reloaded from the ledger. */
 type Live = { said: string; reply: string; typing: boolean } | null;
 
+function buildLocalPlan(query: string, kind?: AudienceKind | "all"): PeoplePlan {
+  const local = runPeopleSearch(query, kind === "all" ? undefined : kind);
+  return {
+    query,
+    kind: kind ?? "all",
+    ranking_pref: "auto",
+    criteria: local.criteria.map((text, idx) => ({
+      id: `c_${idx + 1}`,
+      text,
+      required: idx < 2,
+    })),
+  };
+}
+
+function buildLocalSearchResult(
+  query: string,
+  kind: AudienceKind | "all" | undefined,
+  criteria: EditableCriterion[],
+  rankingPref: RankingPref,
+): LiveSearchResult {
+  const local = runPeopleSearch(query, kind === "all" ? undefined : kind);
+  const matches: EnrichedCandidate[] = local.matches.map((m) => ({
+    ...m,
+    provider: "curated",
+    checks: criteria.slice(0, 4).map((c) => {
+      const hay = `${m.name} ${m.roleEn} ${m.roleZh} ${m.org} ${m.evidenceEn} ${m.evidenceZh} ${m.tags.join(" ")}`.toLowerCase();
+      const tokens = c.text.toLowerCase().split(/\W+/).filter((t) => t.length >= 3);
+      const hit = tokens.length === 0 || tokens.some((t) => hay.includes(t));
+      return {
+        id: c.id,
+        text: c.text,
+        required: c.required,
+        state: hit ? "supported" : "unverified",
+      };
+    }),
+  }));
+  if (rankingPref === "warm") {
+    matches.sort((a, b) => (b.via ? 1 : 0) - (a.via ? 1 : 0));
+  }
+  return {
+    id: local.id,
+    query,
+    kind: kind ?? "all",
+    criteria,
+    ranking_pref: rankingPref,
+    providers_used: ["curated"],
+    matches,
+    at: local.at,
+  };
+}
+
 export default function TwinScreen() {
   const language = useLang();
   const { client, subject, getToken, logout } = useTwinSession();
@@ -119,19 +179,38 @@ export default function TwinScreen() {
   const [recallFocus, setRecallFocus] = useState<string[] | null>(null);
   const [contacts, setContacts] = useState<ContactRecord[]>(INITIAL_CONTACTS);
   const [activeContactId, setActiveContactId] = useState<string | null>(INITIAL_CONTACTS[0]?.id ?? null);
-  const [latestSearch, setLatestSearch] = useState<SearchResultBundle | null>(() => {
+  const [rankingPref, setRankingPref] = useState<RankingPref>("fit");
+  const [draftPlan, setDraftPlan] = useState<PeoplePlan | null>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
-    return panel === "results" ? runPeopleSearch("Find seed investors backing AI subscription & growth rounds", "investors") : null;
+    return panel === "plan"
+      ? buildLocalPlan("Find seed investors backing AI subscription & growth rounds", "investors")
+      : null;
   });
+  const [latestSearch, setLatestSearch] = useState<LiveSearchResult | null>(() => {
+    const panel = new URLSearchParams(location.search).get("panel");
+    if (panel !== "results") return null;
+    const plan = buildLocalPlan("Find seed investors backing AI subscription & growth rounds", "investors");
+    return buildLocalSearchResult(plan.query, plan.kind, plan.criteria, "fit");
+  });
+  const [searchingPeople, setSearchingPeople] = useState(false);
+  const [schedules, setSchedules] = useState<PeopleSchedule[]>([]);
+  const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
-    return panel === "lists" || panel === "results";
+    return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
   });
   const [panelView, setPanelView] = useState<PeoplePanelView>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
-    return panel === "results" ? "results" : "lists";
+    if (panel === "plan") return "plan";
+    if (panel === "results") return "results";
+    if (panel === "schedules") return "schedules";
+    return "lists";
   });
-  const [panelWidth, setPanelWidth] = useState(400);
+  const [panelWidth, setPanelWidth] = useState(430);
+  const peopleApi = useMemo(
+    () => (twinId ? createPeopleApi(twinId, getToken) : null),
+    [twinId, getToken],
+  );
   const [tab, setTab] = useState<Tab>("sea");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -447,12 +526,188 @@ export default function TwinScreen() {
   const memoryOpen = seaExpanded && (tab === "sea" || tab === "decisions");
   const settingsOpen = seaExpanded && tab === "grants";
 
+  useEffect(() => {
+    if (!peopleApi || phase !== "thread") return;
+    let active = true;
+    Promise.all([
+      peopleApi.listContacts().catch(() => null),
+      peopleApi.listSearches().catch(() => null),
+      peopleApi.listSchedules().catch(() => null),
+    ]).then(([savedContacts, savedSearches, savedSchedules]) => {
+      if (!active) return;
+      if (savedContacts && savedContacts.length > 0) {
+        setContacts(savedContacts);
+        setActiveContactId((cur) => cur ?? savedContacts[0].id);
+      }
+      if (savedSearches) {
+        if (savedSearches.ranking_pref && savedSearches.ranking_pref !== "auto") {
+          setRankingPref(savedSearches.ranking_pref);
+        }
+        if (savedSearches.searches.length > 0) {
+          setLatestSearch((cur) => cur ?? savedSearches.searches[0]);
+        }
+      }
+      if (savedSchedules) {
+        setSchedules(savedSchedules);
+      }
+    });
+    return () => { active = false; };
+  }, [peopleApi, phase]);
+
   const handlePeopleSearch = (query: string, kind?: AudienceKind) => {
-    const bundle = runPeopleSearch(query, kind);
-    setLatestSearch(bundle);
-    setPanelView("results");
+    const localPlan = buildLocalPlan(query, kind);
+    setDraftPlan({ ...localPlan, ranking_pref: rankingPref });
+    setPanelView("plan");
     setPanelOpen(true);
     setSection("chat");
+    if (peopleApi) {
+      peopleApi
+        .plan(query, kind)
+        .then((remotePlan) => {
+          setDraftPlan(remotePlan);
+          if (remotePlan.ranking_pref && remotePlan.ranking_pref !== "auto") {
+            setRankingPref(remotePlan.ranking_pref);
+          }
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const handleExecutePlan = async (plan: PeoplePlan) => {
+    setSearchingPeople(true);
+    setSection("chat");
+    setPanelOpen(true);
+    try {
+      if (peopleApi) {
+        const res = await peopleApi.search(plan.query, {
+          kind: plan.kind,
+          criteria: plan.criteria,
+          ranking_pref: rankingPref,
+        });
+        setLatestSearch(res);
+      } else {
+        setLatestSearch(buildLocalSearchResult(plan.query, plan.kind, plan.criteria, rankingPref));
+      }
+      setPanelView("results");
+    } catch {
+      setLatestSearch(buildLocalSearchResult(plan.query, plan.kind, plan.criteria, rankingPref));
+      setPanelView("results");
+    } finally {
+      setSearchingPeople(false);
+    }
+  };
+
+  const handleEditCriteriaFromSearch = () => {
+    if (!latestSearch) return;
+    setDraftPlan({
+      query: latestSearch.query,
+      kind: latestSearch.kind,
+      criteria: latestSearch.criteria,
+      ranking_pref: rankingPref,
+    });
+    setPanelView("plan");
+    setPanelOpen(true);
+  };
+
+  const handleChangeRankingPref = async (pref: RankingPref) => {
+    setRankingPref(pref);
+    if (peopleApi) {
+      peopleApi.setRankingPref(pref).catch(() => undefined);
+    }
+    if (latestSearch) {
+      setSearchingPeople(true);
+      try {
+        if (peopleApi) {
+          const res = await peopleApi.search(latestSearch.query, {
+            kind: latestSearch.kind,
+            criteria: latestSearch.criteria,
+            ranking_pref: pref,
+          });
+          setLatestSearch(res);
+        } else {
+          setLatestSearch(
+            buildLocalSearchResult(latestSearch.query, latestSearch.kind, latestSearch.criteria, pref),
+          );
+        }
+      } catch {
+        setLatestSearch(
+          buildLocalSearchResult(latestSearch.query, latestSearch.kind, latestSearch.criteria, pref),
+        );
+      } finally {
+        setSearchingPeople(false);
+      }
+    }
+  };
+
+  const handleCreateSchedule = async (cadence: ScheduleCadence) => {
+    if (!latestSearch) return;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    try {
+      if (peopleApi) {
+        const created = await peopleApi.createSchedule({
+          query: latestSearch.query,
+          kind: latestSearch.kind,
+          criteria: latestSearch.criteria,
+          ranking_pref: rankingPref,
+          cadence,
+          timezone: tz,
+        });
+        setSchedules((prev) => [created, ...prev]);
+        return;
+      }
+    } catch {
+      // Fall through to local schedule record in static preview
+    }
+    const localSch: PeopleSchedule = {
+      id: `sch_${Date.now()}`,
+      query: latestSearch.query,
+      kind: latestSearch.kind,
+      criteria: latestSearch.criteria,
+      ranking_pref: rankingPref,
+      cadence,
+      timezone: tz,
+      enabled: true,
+      next_run_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+      last_run_at: new Date().toISOString(),
+      last_match_count: latestSearch.matches.length,
+    };
+    setSchedules((prev) => [localSch, ...prev]);
+  };
+
+  const handleRunScheduleNow = async (scheduleId: string) => {
+    setRunningScheduleId(scheduleId);
+    try {
+      if (peopleApi) {
+        const res = await peopleApi.runScheduleNow(scheduleId);
+        setLatestSearch(res.search);
+        setSchedules((prev) => prev.map((s) => (s.id === scheduleId ? res.schedule : s)));
+        setPanelView("results");
+        return;
+      }
+    } catch {
+      // Fallback to local execution
+    } finally {
+      setRunningScheduleId(null);
+    }
+    const target = schedules.find((s) => s.id === scheduleId);
+    if (target) {
+      setLatestSearch(
+        buildLocalSearchResult(
+          target.query,
+          (target.kind as AudienceKind | "all") || "all",
+          target.criteria,
+          target.ranking_pref,
+        ),
+      );
+      setPanelView("results");
+    }
+  };
+
+  const handleDeleteSchedule = (scheduleId: string) => {
+    setSchedules((prev) => prev.filter((s) => s.id !== scheduleId));
+    if (peopleApi) {
+      peopleApi.deleteSchedule(scheduleId).catch(() => undefined);
+    }
   };
 
   const handleOpenPeopleLists = () => {
@@ -461,7 +716,7 @@ export default function TwinScreen() {
     setSection("chat");
   };
 
-  const handleAddContact = (person: PersonCandidate, goal?: string) => {
+  const handleAddContact = (person: EnrichedCandidate | PersonCandidate, goal?: string) => {
     const existing = contacts.find((c) => c.person.id === person.id);
     if (existing) {
       setActiveContactId(existing.id);
@@ -469,6 +724,10 @@ export default function TwinScreen() {
       setPanelOpen(true);
       return;
     }
+    const draftText = tr(
+      `外联草稿（待你确认）：你好 ${person.name}，看到你在 ${person.org} 的工作，我们正在推进 LokaChat AI 分身与相关合作，方便约 15 分钟简单聊聊吗？`,
+      `Draft ready (awaiting approval): Hi ${person.name} — saw your work at ${person.org}. We're building LokaChat Twin and would love to compare notes over a brief 15-min chat.`,
+    );
     const id = `c_${person.id}_${Date.now()}`;
     const created: ContactRecord = {
       id,
@@ -483,10 +742,7 @@ export default function TwinScreen() {
         {
           id: `m_${Date.now()}`,
           sender: "twin",
-          text: tr(
-            `外联草稿（待你确认）：你好 ${person.name}，看到你在 ${person.org} 的工作，我们正在推进 LokaChat AI 分身与相关合作，方便约 15 分钟简单聊聊吗？`,
-            `Draft ready (awaiting approval): Hi ${person.name} — saw your work at ${person.org}. We're building LokaChat Twin and would love to compare notes over a brief 15-min chat.`,
-          ),
+          text: draftText,
           at: "Just now",
           status: "draft",
         },
@@ -496,22 +752,37 @@ export default function TwinScreen() {
     setActiveContactId(id);
     setPanelView("contact");
     setPanelOpen(true);
+    if (peopleApi) {
+      peopleApi
+        .createContact(person, goal || person.roleEn, draftText)
+        .then((saved) => {
+          setContacts((prev) => [saved, ...prev.filter((c) => c.id !== id && c.id !== saved.id)]);
+          setActiveContactId(saved.id);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleTakeOver = (contactId: string) => {
+    const target = contacts.find((c) => c.id === contactId);
+    const nextVal = target ? !target.takeOver : true;
     setContacts((prev) =>
-      prev.map((c) => (c.id === contactId ? { ...c, takeOver: !c.takeOver, unread: false } : c)),
+      prev.map((c) => (c.id === contactId ? { ...c, takeOver: nextVal, unread: false } : c)),
     );
+    if (peopleApi) {
+      peopleApi.patchContact(contactId, { take_over: nextVal, unread: false }).catch(() => undefined);
+    }
   };
 
   const handleTogglePolicy = (contactId: string) => {
+    const target = contacts.find((c) => c.id === contactId);
+    const nextPolicy = target?.policy === "draft_review" ? "auto_followup" : "draft_review";
     setContacts((prev) =>
-      prev.map((c) =>
-        c.id === contactId
-          ? { ...c, policy: c.policy === "draft_review" ? "auto_followup" : "draft_review" }
-          : c,
-      ),
+      prev.map((c) => (c.id === contactId ? { ...c, policy: nextPolicy } : c)),
     );
+    if (peopleApi) {
+      peopleApi.patchContact(contactId, { policy: nextPolicy }).catch(() => undefined);
+    }
   };
 
   const handleApproveDraft = (contactId: string, msgId: string) => {
@@ -528,6 +799,12 @@ export default function TwinScreen() {
           : c,
       ),
     );
+    if (peopleApi) {
+      peopleApi
+        .approveDraft(contactId, msgId)
+        .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
+        .catch(() => undefined);
+    }
   };
 
   const handleSendContactMessage = (contactId: string, text: string) => {
@@ -553,6 +830,12 @@ export default function TwinScreen() {
           : c,
       ),
     );
+    if (peopleApi) {
+      peopleApi
+        .sendContactMessage(contactId, text)
+        .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
+        .catch(() => undefined);
+    }
   };
 
   const unreadContactsCount = contacts.filter((c) => c.unread).length;
@@ -672,13 +955,28 @@ export default function TwinScreen() {
                   view={panelView}
                   width={panelWidth}
                   onResize={setPanelWidth}
+                  draftPlan={draftPlan}
                   search={latestSearch}
+                  searching={searchingPeople}
+                  rankingPref={rankingPref}
+                  schedules={schedules}
+                  runningScheduleId={runningScheduleId}
                   contacts={contacts}
                   activeContactId={activeContactId}
                   onChangeView={setPanelView}
+                  onUpdateDraftPlan={setDraftPlan}
+                  onExecutePlan={(plan) => void handleExecutePlan(plan)}
+                  onEditCriteriaFromSearch={handleEditCriteriaFromSearch}
+                  onChangeRankingPref={(pref) => void handleChangeRankingPref(pref)}
+                  onCreateSchedule={handleCreateSchedule}
+                  onRunScheduleNow={(id) => void handleRunScheduleNow(id)}
+                  onDeleteSchedule={handleDeleteSchedule}
                   onSelectContact={(id) => {
                     setActiveContactId(id);
                     setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));
+                    if (peopleApi) {
+                      peopleApi.patchContact(id, { unread: false }).catch(() => undefined);
+                    }
                   }}
                   onAddContact={handleAddContact}
                   onToggleTakeOver={handleToggleTakeOver}

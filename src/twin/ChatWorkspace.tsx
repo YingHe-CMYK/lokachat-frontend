@@ -4,7 +4,8 @@ import Orb, { type OrbMode } from "./Orb";
 import ThoughtsPanel from "./ThoughtsPanel";
 import { useTwinSession } from "./TwinSession";
 import { useTwinSpeech } from "./useTwinSpeech";
-import { detectPeopleIntent, type AudienceKind, type SearchResultBundle } from "./peopleData";
+import { detectPeopleIntent, type AudienceKind } from "./peopleData";
+import type { LiveSearchResult } from "./peopleApi";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -31,7 +32,7 @@ export default function ChatWorkspace({
   busy: boolean;
   live: { said: string; reply: string; typing: boolean } | null;
   error: string;
-  latestSearch: SearchResultBundle | null;
+  latestSearch: LiveSearchResult | null;
   panelOpen: boolean;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
