@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { tr } from "../i18n";
 import type { ContactRecord, OutreachMessage } from "./peopleData";
-import { profileOpenUrl, type EmailChannelStatus } from "./peopleApi";
+import {
+  profileOpenUrl,
+  type OutreachChannelsStatus,
+  type OutreachSendMode,
+} from "./peopleApi";
 
 function initials(name: string) {
   return name
@@ -23,18 +27,26 @@ function deliveryBadge(m: OutreachMessage) {
   if (m.delivery_status === "delivered_email") {
     return { cls: "ok", text: tr("✓ 已通过真实邮件发出", "✓ Delivered via Email") };
   }
+  if (m.delivery_status === "delivered_social") {
+    const ch = m.delivery_channel === "linkedin_unipile" ? "LinkedIn" : "X";
+    return { cls: "ok", text: tr(`✓ 已通过 ${ch} 自动私信发出`, `✓ Delivered via ${ch} DM`) };
+  }
   if (m.delivery_status === "received_email") {
     return { cls: "ok", text: tr("← 来自对方回信", "← Email reply") };
+  }
+  if (m.delivery_status === "received_social") {
+    const ch = m.delivery_channel === "linkedin_unipile" ? "LinkedIn" : "X";
+    return { cls: "ok", text: tr(`← 来自对方 ${ch} 私信回复`, `← ${ch} DM reply`) };
   }
   if (m.delivery_status === "manual_social") {
     return { cls: "ok", text: tr("✓ 已标记站外私信发送", "✓ Marked sent on social") };
   }
-  if (m.delivery_status === "email_failed") {
+  if (m.delivery_status === "email_failed" || m.delivery_status === "social_failed") {
     return {
       cls: "err",
       text: tr(
-        `⚠ 邮件发送失败：${m.delivery_error || "请检查邮箱配置"}`,
-        `⚠ Email failed: ${m.delivery_error || "check email settings"}`,
+        `⚠ 发送失败：${m.delivery_error || "请检查通道授权"}`,
+        `⚠ Send failed: ${m.delivery_error || "check channel auth"}`,
       ),
     };
   }
@@ -44,7 +56,14 @@ function deliveryBadge(m: OutreachMessage) {
 export default function ContactsWorkspace({
   contacts,
   selectedId,
-  emailStatus,
+  channels,
+  channelNotice,
+  onClearChannelNotice,
+  onConnectLinkedIn,
+  onDisconnectLinkedIn,
+  onConnectX,
+  onDisconnectX,
+  onSyncXReplies,
   onSelect,
   onToggleTakeOver,
   onTogglePolicy,
@@ -56,13 +75,20 @@ export default function ContactsWorkspace({
 }: {
   contacts: ContactRecord[];
   selectedId: string | null;
-  emailStatus: EmailChannelStatus | null;
+  channels: OutreachChannelsStatus | null;
+  channelNotice: string;
+  onClearChannelNotice: () => void;
+  onConnectLinkedIn: () => void;
+  onDisconnectLinkedIn: () => void;
+  onConnectX: () => void;
+  onDisconnectX: () => void;
+  onSyncXReplies: () => void;
   onSelect: (id: string) => void;
   onToggleTakeOver: (id: string) => void;
   onTogglePolicy: (id: string) => void;
   onUpdateEmail: (contactId: string, email: string) => void;
-  onApproveDraft: (contactId: string, msgId: string, mode?: "email" | "manual_social") => void;
-  onSendMessage: (contactId: string, text: string, mode?: "email" | "manual_social") => void;
+  onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
+  onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
   onOpenPeopleLists: () => void;
   onOpenSettings: () => void;
 }) {
@@ -95,7 +121,19 @@ export default function ContactsWorkspace({
     window.open(profileOpenUrl(active.person), "_blank", "noopener,noreferrer");
   };
 
+  const emailStatus = channels?.email ?? null;
+  const linkedinConnected = Boolean(channels?.linkedin?.connected);
+  const xConnected = Boolean(channels?.x?.connected);
   const canSendRealEmail = Boolean(active?.person.email && emailStatus?.configured);
+  const canAutoLinkedIn = Boolean(active?.person.platform === "LinkedIn" && linkedinConnected);
+  const canAutoX = Boolean(active?.person.platform === "X" && xConnected);
+  const defaultSendMode: OutreachSendMode = canAutoLinkedIn
+    ? "linkedin_auto"
+    : canAutoX
+      ? "x_auto"
+      : active?.person.email
+        ? "email"
+        : "manual_social";
 
   return (
     <div className="tv2-page">
@@ -105,32 +143,98 @@ export default function ContactsWorkspace({
             <h1>{tr("联系人与外联", "Contacts")}</h1>
             <p className="tv2-page-sub">
               {tr(
-                "支持真实邮件收发闭环与 LinkedIn / X 防封号一键外联；随时可「本人接管」或交回分身协助",
-                "Real Email send & reply loop plus safe one-click LinkedIn / X outreach — switch between Twin assists and Take over anytime",
+                "支持 Email 真实收发、LinkedIn (Unipile) 与 X (官方 OAuth DM) 自动代发与回信闭环",
+                "Real Email send & reply plus automated LinkedIn (Unipile) & X (Official OAuth DM) outreach",
               )}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            {emailStatus?.configured ? (
-              <span className="tv2-email-channel-pill ready">
-                <i />
-                {tr(`发信邮箱就绪：${emailStatus.from_email}`, `Email ready: ${emailStatus.from_email}`)}
+          <button type="button" className="tv2-btn primary" onClick={onOpenPeopleLists}>
+            {tr("+ 浏览精选名单找人", "+ Browse people lists")}
+          </button>
+        </div>
+
+        <div className="tv2-channels-strip">
+          <div className="tv2-channel-card">
+            <div className="tv2-channel-card-top">
+              <strong>Email</strong>
+              <span className={`tv2-channel-dot${emailStatus?.configured ? " on" : ""}`}>
+                {emailStatus?.configured ? tr("已就绪", "Ready") : tr("未连接", "Off")}
               </span>
-            ) : (
-              <button
-                type="button"
-                className="tv2-btn"
-                onClick={onOpenSettings}
-                title={tr("去设置里授权邮箱即可开启真实邮件收发", "Connect your mailbox in Settings to enable real Email send & reply")}
-              >
-                {tr("未连发信邮箱 · 去授权 →", "Connect Email in Settings →")}
-              </button>
-            )}
-            <button type="button" className="tv2-btn primary" onClick={onOpenPeopleLists}>
-              {tr("+ 浏览精选名单找人", "+ Browse people lists")}
+            </div>
+            <small>
+              {emailStatus?.configured
+                ? emailStatus.from_email
+                : tr("复用设置里的邮箱授权自动发信与收回信", "Reuse mailbox in Settings for real send & reply")}
+            </small>
+            <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onOpenSettings}>
+              {emailStatus?.configured ? tr("管理邮箱", "Manage") : tr("去授权邮箱 →", "Connect Email →")}
             </button>
           </div>
+
+          <div className="tv2-channel-card">
+            <div className="tv2-channel-card-top">
+              <strong>LinkedIn · Unipile</strong>
+              <span className={`tv2-channel-dot${linkedinConnected ? " on" : ""}`}>
+                {linkedinConnected ? tr("自动代发已连", "Auto DM") : tr("未授权", "Not connected")}
+              </span>
+            </div>
+            <small>
+              {linkedinConnected
+                ? channels?.linkedin.display_name || tr("分身可直接代发私信并接收回复", "Twin sends & receives LinkedIn DMs")
+                : tr("接入 Unipile 后支持分身直接代发 LinkedIn 私信", "Connect via Unipile for automated LinkedIn DMs")}
+            </small>
+            <div style={{ display: "flex", gap: 6 }}>
+              {linkedinConnected ? (
+                <button type="button" className="tv2-btn danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onDisconnectLinkedIn}>
+                  {tr("断开", "Disconnect")}
+                </button>
+              ) : (
+                <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onConnectLinkedIn}>
+                  {tr("授权 LinkedIn", "Connect LinkedIn")}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="tv2-channel-card">
+            <div className="tv2-channel-card-top">
+              <strong>X · Official OAuth DM</strong>
+              <span className={`tv2-channel-dot${xConnected ? " on" : ""}`}>
+                {xConnected ? `@${channels?.x.username || "connected"}` : tr("未授权", "Not connected")}
+              </span>
+            </div>
+            <small>
+              {xConnected
+                ? tr("已通过官方 OAuth 授权，可直接发/收私信", "Official OAuth connected for X DMs & replies")
+                : tr("通过 X 官方 OAuth 授权后分身可直接发私信", "Connect Official X OAuth for automated X DMs")}
+            </small>
+            <div style={{ display: "flex", gap: 6 }}>
+              {xConnected ? (
+                <>
+                  <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onSyncXReplies}>
+                    {tr("同步回信", "Sync replies")}
+                  </button>
+                  <button type="button" className="tv2-btn danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onDisconnectX}>
+                    {tr("断开", "Disconnect")}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onConnectX}>
+                  {tr("授权 X 账号", "Connect X")}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+
+        {channelNotice && (
+          <div className="tv2-channel-notice">
+            <span>{channelNotice}</span>
+            <button type="button" className="t-icon-btn" onClick={onClearChannelNotice} aria-label={tr("关闭", "Dismiss")}>
+              ×
+            </button>
+          </div>
+        )}
 
         <div className="tv2-filter-row">
           {(
@@ -330,10 +434,28 @@ export default function ContactsWorkspace({
                         )}
                         {m.status === "draft" && (
                           <div className="tv2-action-row" style={{ marginTop: 8 }}>
-                            {active.person.email && (
+                            {canAutoLinkedIn && (
                               <button
                                 type="button"
                                 className="tv2-btn primary"
+                                onClick={() => onApproveDraft(active.id, m.id, "linkedin_auto")}
+                              >
+                                {tr("批准并自动发 LinkedIn 私信", "Approve & send LinkedIn DM")}
+                              </button>
+                            )}
+                            {canAutoX && (
+                              <button
+                                type="button"
+                                className="tv2-btn primary"
+                                onClick={() => onApproveDraft(active.id, m.id, "x_auto")}
+                              >
+                                {tr("批准并自动发 X 私信", "Approve & send X DM")}
+                              </button>
+                            )}
+                            {active.person.email && (
+                              <button
+                                type="button"
+                                className={`tv2-btn${canAutoLinkedIn || canAutoX ? "" : " primary"}`}
                                 onClick={() => onApproveDraft(active.id, m.id, "email")}
                               >
                                 {emailStatus?.configured
@@ -343,7 +465,7 @@ export default function ContactsWorkspace({
                             )}
                             <button
                               type="button"
-                              className={`tv2-btn${active.person.email ? "" : " primary"}`}
+                              className={`tv2-btn${canAutoLinkedIn || canAutoX || active.person.email ? "" : " primary"}`}
                               onClick={() => copyAndOpenSocial(m.id, m.text)}
                             >
                               {copiedId === m.id
@@ -365,20 +487,24 @@ export default function ContactsWorkspace({
                 </div>
 
                 <div className="tv2-composer-delivery-hint">
-                  {canSendRealEmail
-                    ? tr(
-                        `将通过 ${emailStatus?.from_email} 真实发送邮件至 ${active.person.email}（对方回信会自动回到此对话流）`,
-                        `Sends real email via ${emailStatus?.from_email} to ${active.person.email} (replies sync back here)`,
-                      )
-                    : active.person.email
-                      ? tr(
-                          `已填收件邮箱 ${active.person.email}，在「设置 → 邮箱」授权后即可真实发信`,
-                          `Recipient ${active.person.email} saved — connect your mailbox in Settings to send live`,
-                        )
-                      : tr(
-                          `未填邮箱：发送仅记录在本地对话流，或用上方按钮一键复制去 ${active.person.platform} 粘贴发送`,
-                          `No email yet: messages save to log, or use Copy & open ${active.person.platform} above`,
-                        )}
+                  {canAutoLinkedIn
+                    ? tr("将通过已授权的 LinkedIn (Unipile) 直接代发私信，对方回复会自动回流", "Sends directly via connected LinkedIn (Unipile) — replies sync back automatically")
+                    : canAutoX
+                      ? tr("将通过已授权的 X 官方 OAuth DM API 直接代发私信", "Sends directly via connected Official X OAuth DM API")
+                      : canSendRealEmail
+                        ? tr(
+                            `将通过 ${emailStatus?.from_email} 真实发送邮件至 ${active.person.email}（对方回信会自动回到此对话流）`,
+                            `Sends real email via ${emailStatus?.from_email} to ${active.person.email} (replies sync back here)`,
+                          )
+                        : active.person.email
+                          ? tr(
+                              `已填收件邮箱 ${active.person.email}，在「设置 → 邮箱」授权后即可真实发信`,
+                              `Recipient ${active.person.email} saved — connect your mailbox in Settings to send live`,
+                            )
+                          : tr(
+                              `未授权自动通道：发送仅记录在本地对话流，或用上方按钮一键复制去 ${active.person.platform} 粘贴发送`,
+                              `No automated channel active yet: messages save to log, or use Copy & open ${active.person.platform} above`,
+                            )}
                 </div>
 
                 <form
@@ -386,7 +512,7 @@ export default function ContactsWorkspace({
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!draft.trim()) return;
-                    onSendMessage(active.id, draft.trim(), active.person.email ? "email" : "manual_social");
+                    onSendMessage(active.id, draft.trim(), defaultSendMode);
                     setDraft("");
                   }}
                 >
@@ -400,7 +526,13 @@ export default function ContactsWorkspace({
                     }
                   />
                   <button type="submit" className="tv2-btn primary" disabled={!draft.trim()}>
-                    {canSendRealEmail ? tr("发邮件", "Send email") : tr("发送", "Send")}
+                    {canAutoLinkedIn
+                      ? tr("发 LinkedIn", "Send DM")
+                      : canAutoX
+                        ? tr("发 X 私信", "Send X DM")
+                        : canSendRealEmail
+                          ? tr("发邮件", "Send email")
+                          : tr("发送", "Send")}
                   </button>
                 </form>
               </div>

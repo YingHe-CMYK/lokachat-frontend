@@ -49,9 +49,10 @@ import {
 import {
   createPeopleApi,
   type EditableCriterion,
-  type EmailChannelStatus,
   type EnrichedCandidate,
   type LiveSearchResult,
+  type OutreachChannelsStatus,
+  type OutreachSendMode,
   type PeoplePlan,
   type PeopleSchedule,
   type RankingPref,
@@ -196,7 +197,8 @@ export default function TwinScreen() {
   const [searchingPeople, setSearchingPeople] = useState(false);
   const [schedules, setSchedules] = useState<PeopleSchedule[]>([]);
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
-  const [emailStatus, setEmailStatus] = useState<EmailChannelStatus | null>(null);
+  const [outreachChannels, setOutreachChannels] = useState<OutreachChannelsStatus | null>(null);
+  const [channelNotice, setChannelNotice] = useState("");
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
     return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
@@ -535,8 +537,8 @@ export default function TwinScreen() {
       peopleApi.listContacts().catch(() => null),
       peopleApi.listSearches().catch(() => null),
       peopleApi.listSchedules().catch(() => null),
-      peopleApi.emailStatus().catch(() => null),
-    ]).then(([savedContacts, savedSearches, savedSchedules, mailStatus]) => {
+      peopleApi.outreachChannels().catch(() => null),
+    ]).then(([savedContacts, savedSearches, savedSchedules, channelsRes]) => {
       if (!active) return;
       if (savedContacts && savedContacts.length > 0) {
         setContacts(savedContacts);
@@ -553,8 +555,8 @@ export default function TwinScreen() {
       if (savedSchedules) {
         setSchedules(savedSchedules);
       }
-      if (mailStatus) {
-        setEmailStatus(mailStatus);
+      if (channelsRes) {
+        setOutreachChannels(channelsRes);
       }
     });
     return () => { active = false; };
@@ -803,7 +805,84 @@ export default function TwinScreen() {
     }
   };
 
-  const handleApproveDraft = (contactId: string, msgId: string, mode?: "email" | "manual_social") => {
+  const handleConnectLinkedIn = async () => {
+    setChannelNotice("");
+    if (!peopleApi) return;
+    try {
+      const res = await peopleApi.connectLinkedIn();
+      if (!res.env_configured) {
+        setChannelNotice(
+          tr(
+            "LinkedIn 自动代发代码已就绪：只需在服务器 infra/twin.env 填入 LOKA_UNIPILE_DSN 和 LOKA_UNIPILE_API_KEY 并重启后端即可授权。未配置前可直接使用「复制话术并打开 LinkedIn ↗」。",
+            "LinkedIn Auto DM is ready: add LOKA_UNIPILE_DSN & LOKA_UNIPILE_API_KEY to infra/twin.env and restart backend to activate. Meanwhile, Copy & open LinkedIn works immediately.",
+          ),
+        );
+        return;
+      }
+      if (res.url) {
+        window.location.href = res.url;
+      } else if (res.error) {
+        setChannelNotice(tr(`Unipile 授权链接创建失败：${res.error}`, `Unipile auth failed: ${res.error}`));
+      }
+    } catch {
+      setChannelNotice(tr("当前离线预览环境，请部署到后端后进行 LinkedIn Unipile 授权。", "Connect LinkedIn requires a live backend server."));
+    }
+  };
+
+  const handleDisconnectLinkedIn = async () => {
+    if (!peopleApi) return;
+    await peopleApi.disconnectLinkedIn().catch(() => undefined);
+    const next = await peopleApi.outreachChannels().catch(() => null);
+    if (next) setOutreachChannels(next);
+  };
+
+  const handleConnectX = async () => {
+    setChannelNotice("");
+    if (!peopleApi) return;
+    try {
+      const res = await peopleApi.connectX();
+      if (!res.env_configured) {
+        setChannelNotice(
+          tr(
+            "X 官方 OAuth DM 代码已就绪：只需在服务器 infra/twin.env 填入 LOKA_X_CLIENT_ID 和 LOKA_X_CLIENT_SECRET 并重启后端即可一键授权。未配置前可直接使用「复制话术并打开 X ↗」。",
+            "Official X OAuth DM is ready: add LOKA_X_CLIENT_ID & LOKA_X_CLIENT_SECRET to infra/twin.env and restart backend to activate. Meanwhile, Copy & open X works immediately.",
+          ),
+        );
+        return;
+      }
+      if (res.url) {
+        window.location.href = res.url;
+      }
+    } catch {
+      setChannelNotice(tr("当前离线预览环境，请部署到后端后进行 X OAuth 授权。", "Connect X requires a live backend server."));
+    }
+  };
+
+  const handleDisconnectX = async () => {
+    if (!peopleApi) return;
+    await peopleApi.disconnectX().catch(() => undefined);
+    const next = await peopleApi.outreachChannels().catch(() => null);
+    if (next) setOutreachChannels(next);
+  };
+
+  const handleSyncXReplies = async () => {
+    if (!peopleApi) return;
+    try {
+      const res = await peopleApi.syncXReplies();
+      const saved = await peopleApi.listContacts().catch(() => null);
+      if (saved && saved.length > 0) setContacts(saved);
+      setChannelNotice(
+        tr(
+          `已同步 X 私信：检查 ${res.synced} 条，匹配到 ${res.matched} 条联系人回复。`,
+          `Synced X DMs: checked ${res.synced} events, matched ${res.matched} contact replies.`,
+        ),
+      );
+    } catch {
+      setChannelNotice(tr("同步 X 私信失败，请检查 X OAuth 授权状态。", "Failed to sync X DMs."));
+    }
+  };
+
+  const handleApproveDraft = (contactId: string, msgId: string, mode?: OutreachSendMode) => {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
@@ -828,7 +907,7 @@ export default function TwinScreen() {
     if (peopleApi) {
       peopleApi
         .approveDraft(contactId, msgId, {
-          deliver_email: mode !== "manual_social",
+          deliver_email: mode !== "manual_social" && mode !== "linkedin_auto" && mode !== "x_auto",
           mode,
         })
         .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
@@ -836,7 +915,7 @@ export default function TwinScreen() {
     }
   };
 
-  const handleSendContactMessage = (contactId: string, text: string, mode?: "email" | "manual_social") => {
+  const handleSendContactMessage = (contactId: string, text: string, mode?: OutreachSendMode) => {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
@@ -863,7 +942,7 @@ export default function TwinScreen() {
     if (peopleApi) {
       peopleApi
         .sendContactMessage(contactId, text, {
-          deliver_email: mode !== "manual_social",
+          deliver_email: mode !== "manual_social" && mode !== "linkedin_auto" && mode !== "x_auto",
           mode,
         })
         .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
@@ -996,7 +1075,7 @@ export default function TwinScreen() {
                   runningScheduleId={runningScheduleId}
                   contacts={contacts}
                   activeContactId={activeContactId}
-                  emailStatus={emailStatus}
+                  emailStatus={outreachChannels?.email ?? null}
                   onChangeView={setPanelView}
                   onUpdateDraftPlan={setDraftPlan}
                   onExecutePlan={(plan) => void handleExecutePlan(plan)}
@@ -1034,7 +1113,14 @@ export default function TwinScreen() {
             <ContactsWorkspace
               contacts={contacts}
               selectedId={activeContactId}
-              emailStatus={emailStatus}
+              channels={outreachChannels}
+              channelNotice={channelNotice}
+              onClearChannelNotice={() => setChannelNotice("")}
+              onConnectLinkedIn={() => void handleConnectLinkedIn()}
+              onDisconnectLinkedIn={() => void handleDisconnectLinkedIn()}
+              onConnectX={() => void handleConnectX()}
+              onDisconnectX={() => void handleDisconnectX()}
+              onSyncXReplies={() => void handleSyncXReplies()}
               onSelect={(id) => {
                 setActiveContactId(id);
                 setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));

@@ -26,7 +26,15 @@ export interface OutreachMessage {
   at: string;
   status?: "sent" | "draft" | "received";
   delivery_channel?: string;
-  delivery_status?: "delivered_email" | "email_failed" | "manual_social" | "recorded_only" | "received_email";
+  delivery_status?:
+    | "delivered_email"
+    | "email_failed"
+    | "delivered_social"
+    | "social_failed"
+    | "manual_social"
+    | "recorded_only"
+    | "received_email"
+    | "received_social";
   delivery_error?: string | null;
   subject?: string | null;
 }

@@ -3035,6 +3035,86 @@
   padding: 2px 2px 0;
 }
 
+/* ── 3-Channel Outreach Strip (Email + LinkedIn Unipile + X Official OAuth DM) ── */
+.tv2-root .tv2-channels-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tv2-root .tv2-channel-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--tv2-surface);
+  border: 1px solid var(--tv2-line);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.tv2-root .tv2-channel-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv2-root .tv2-channel-card-top strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tv2-ink);
+}
+
+.tv2-root .tv2-channel-card small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--tv2-sub);
+  letter-spacing: 0;
+  margin-bottom: 2px;
+}
+
+.tv2-root .tv2-channel-dot {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--tv2-sub);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--tv2-line);
+  white-space: nowrap;
+}
+
+.tv2-root .tv2-channel-dot.on {
+  color: #a7f3d0;
+  background: rgba(110, 231, 183, 0.14);
+  border-color: rgba(110, 231, 183, 0.36);
+}
+
+.tv2-root .tv2-channel-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(124, 184, 255, 0.11);
+  border: 1px solid rgba(124, 184, 255, 0.34);
+  color: #dbeafe;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+@media (max-width: 960px) {
+  .tv2-root .tv2-channels-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv2-root main.tv2-main::before {
     animation: none;

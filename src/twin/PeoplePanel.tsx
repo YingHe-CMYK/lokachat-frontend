@@ -12,6 +12,7 @@ import {
   type EmailChannelStatus,
   type EnrichedCandidate,
   type LiveSearchResult,
+  type OutreachSendMode,
   type PeoplePlan,
   type PeopleSchedule,
   type RankingPref,
@@ -105,8 +106,8 @@ export default function PeoplePanel({
   onAddContact: (person: EnrichedCandidate | PersonCandidate, goal?: string) => void;
   onToggleTakeOver: (contactId: string) => void;
   onUpdateEmail: (contactId: string, email: string) => void;
-  onApproveDraft: (contactId: string, msgId: string, mode?: "email" | "manual_social") => void;
-  onSendMessage: (contactId: string, text: string, mode?: "email" | "manual_social") => void;
+  onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
+  onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
   onClose: () => void;
 }) {
   const [listFilter, setListFilter] = useState<"all" | AudienceKind>("all");

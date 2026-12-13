@@ -65,6 +65,31 @@ export interface EmailChannelStatus {
   host: string | null;
 }
 
+export interface LinkedInChannelStatus {
+  provider: "unipile";
+  env_configured: boolean;
+  connected: boolean;
+  account_id: string | null;
+  display_name: string | null;
+}
+
+export interface XChannelStatus {
+  provider: "x_oauth";
+  env_configured: boolean;
+  connected: boolean;
+  username: string | null;
+  user_id: string | null;
+  display_name: string | null;
+}
+
+export interface OutreachChannelsStatus {
+  email: EmailChannelStatus;
+  linkedin: LinkedInChannelStatus;
+  x: XChannelStatus;
+}
+
+export type OutreachSendMode = "email" | "linkedin_auto" | "x_auto" | "manual_social";
+
 export function profileOpenUrl(person: { name: string; org?: string; platform?: string; source_url?: string }): string {
   if (person.source_url) return person.source_url;
   const q = encodeURIComponent(`${person.name} ${person.org ?? ""}`.trim());
@@ -255,6 +280,30 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
     async emailStatus(): Promise<EmailChannelStatus> {
       return req<EmailChannelStatus>(`${base}/outreach/email-status`, getToken);
     },
+    async outreachChannels(): Promise<OutreachChannelsStatus> {
+      return req<OutreachChannelsStatus>(`${base}/outreach/channels`, getToken);
+    },
+    async connectLinkedIn(returnOrigin?: string): Promise<{ env_configured: boolean; url: string | null; error?: string | null }> {
+      return req(`${base}/outreach/linkedin/connect`, getToken, {
+        method: "POST",
+        body: JSON.stringify({ return_origin: returnOrigin || location.origin }),
+      });
+    },
+    async disconnectLinkedIn(): Promise<void> {
+      await req(`${base}/outreach/linkedin`, getToken, { method: "DELETE" });
+    },
+    async connectX(returnOrigin?: string): Promise<{ env_configured: boolean; url: string | null; error?: string | null }> {
+      return req(`${base}/outreach/x/connect`, getToken, {
+        method: "POST",
+        body: JSON.stringify({ return_origin: returnOrigin || location.origin }),
+      });
+    },
+    async disconnectX(): Promise<void> {
+      await req(`${base}/outreach/x`, getToken, { method: "DELETE" });
+    },
+    async syncXReplies(): Promise<{ synced: number; matched: number }> {
+      return req(`${base}/outreach/x/sync`, getToken, { method: "POST" });
+    },
     async listContacts(): Promise<ContactRecord[]> {
       const raw = await req<{ contacts: Record<string, unknown>[] }>(`${base}/contacts`, getToken);
       return (raw.contacts ?? []).map(normalizeContact);
@@ -287,7 +336,7 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
     async sendContactMessage(
       contactId: string,
       text: string,
-      opts?: { deliver_email?: boolean; subject?: string; mode?: "email" | "manual_social" | "note" },
+      opts?: { deliver_email?: boolean; subject?: string; mode?: OutreachSendMode | "note" },
     ): Promise<ContactRecord> {
       const raw = await req<Record<string, unknown>>(
         `${base}/contacts/${encodeURIComponent(contactId)}/messages`,
@@ -307,7 +356,7 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
     async approveDraft(
       contactId: string,
       msgId: string,
-      opts?: { deliver_email?: boolean; subject?: string; mode?: "email" | "manual_social" },
+      opts?: { deliver_email?: boolean; subject?: string; mode?: OutreachSendMode },
     ): Promise<ContactRecord> {
       const raw = await req<Record<string, unknown>>(
         `${base}/contacts/${encodeURIComponent(contactId)}/drafts/${encodeURIComponent(msgId)}/approve`,
