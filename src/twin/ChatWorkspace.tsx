@@ -8,6 +8,7 @@ import { detectPeopleIntent, type AudienceKind } from "./peopleData";
 import type { LiveSearchResult } from "./peopleApi";
 import { appDisplayName, type EcoApp } from "./ecoApps";
 import { EcoAppGlyph } from "./AppDiscoverPopover";
+import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -21,6 +22,11 @@ export default function ChatWorkspace({
   latestSearch,
   panelOpen,
   activeApp,
+  mailConnected,
+  gitConnected,
+  showAuthNudge,
+  onDismissAuthNudge,
+  onQuickConnect,
   onExitApp,
   onSay,
   onOpenSettings,
@@ -39,6 +45,11 @@ export default function ChatWorkspace({
   latestSearch: LiveSearchResult | null;
   panelOpen: boolean;
   activeApp: EcoApp | null;
+  mailConnected: boolean;
+  gitConnected: boolean;
+  showAuthNudge: boolean;
+  onDismissAuthNudge: () => void;
+  onQuickConnect: (scope: QuickConnectScope) => void;
   onExitApp: () => void;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
@@ -431,6 +442,16 @@ export default function ChatWorkspace({
               <div className="tv2-bubble">{live.reply || tr("…", "…")}</div>
             </div>
           </>
+        )}
+        {!activeApp && showAuthNudge && (!mailConnected || !gitConnected) && (
+          <div className="tv2-msg">
+            <ProactiveAuthCard
+              mailConnected={mailConnected}
+              gitConnected={gitConnected}
+              onOpenConnect={onQuickConnect}
+              onDismiss={onDismissAuthNudge}
+            />
+          </div>
         )}
         {latestSearch && (
           <div className="tv2-msg">

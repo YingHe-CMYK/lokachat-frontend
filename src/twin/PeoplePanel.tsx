@@ -47,12 +47,6 @@ function providerLabel(key: string) {
   return key;
 }
 
-function cadenceLabel(c: ScheduleCadence) {
-  if (c === "every_6h") return tr("每 6 小时", "Every 6h");
-  if (c === "weekly") return tr("每周一次", "Weekly");
-  return tr("每天一次", "Daily");
-}
-
 export default function PeoplePanel({
   view,
   width,
@@ -80,6 +74,7 @@ export default function PeoplePanel({
   onUpdateEmail,
   onApproveDraft,
   onSendMessage,
+  onQuickConnectEmail,
   onClose,
 }: {
   view: PeoplePanelView;
@@ -108,6 +103,7 @@ export default function PeoplePanel({
   onUpdateEmail: (contactId: string, email: string) => void;
   onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
   onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
+  onQuickConnectEmail?: () => void;
   onClose: () => void;
 }) {
   const [listFilter, setListFilter] = useState<"all" | AudienceKind>("all");
@@ -115,8 +111,7 @@ export default function PeoplePanel({
   const [replyDraft, setReplyDraft] = useState("");
   const [widened, setWidened] = useState(false);
   const [newCritText, setNewCritText] = useState("");
-  const [scheduleCadence, setScheduleCadence] = useState<ScheduleCadence>("daily");
-  const [scheduleSavedHint, setScheduleSavedHint] = useState(false);
+  const [trackingOpen, setTrackingOpen] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -132,6 +127,12 @@ export default function PeoplePanel({
     for (const c of contacts) map.set(c.person.id, c);
     return map;
   }, [contacts]);
+
+  const matchingSchedule = useMemo(() => {
+    if (!search) return null;
+    const q = search.query.trim().toLowerCase();
+    return schedules.find((s) => s.query.trim().toLowerCase() === q) ?? null;
+  }, [search, schedules]);
 
   const filteredList = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
@@ -183,30 +184,36 @@ export default function PeoplePanel({
     if (!txt) return;
     onUpdateDraftPlan({
       ...draftPlan,
-      criteria: [
-        ...draftPlan.criteria,
-        { id: `c_${Date.now()}`, text: txt, required: true },
-      ],
+      criteria: [...draftPlan.criteria, { id: `c_${Date.now()}`, text: txt, required: true }],
     });
     setNewCritText("");
   };
 
-  const handleSaveSchedule = async () => {
-    await onCreateSchedule(scheduleCadence);
-    setScheduleSavedHint(true);
-    setTimeout(() => setScheduleSavedHint(false), 2400);
+  const toggleAutoTrack = async () => {
+    if (matchingSchedule) {
+      setTrackingOpen((o) => !o);
+      return;
+    }
+    await onCreateSchedule("daily");
+  };
+
+  const showBack =
+    view === "contact" || (view === "plan" && Boolean(search)) || (view === "lists" && Boolean(search));
+
+  const handleBack = () => {
+    if (view === "contact") onChangeView(search ? "results" : "lists");
+    else if (view === "plan" && search) onChangeView("results");
+    else if (view === "lists" && search) onChangeView("results");
   };
 
   const title =
     view === "plan"
       ? tr("找人条件", "Search criteria")
       : view === "results"
-        ? tr("找人结果", "Search results")
-        : view === "schedules"
-          ? tr("定时找人", "Scheduled searches")
-          : view === "lists"
-            ? tr("精选名单", "People lists")
-            : activeContact?.person.name ?? tr("联系人详情", "Contact");
+        ? tr("找人结果", "People found")
+        : view === "lists"
+          ? tr("精选名单", "People lists")
+          : activeContact?.person.name ?? tr("联系人详情", "Contact");
 
   return (
     <aside
@@ -224,13 +231,13 @@ export default function PeoplePanel({
 
       <div className="tv2-panel-head">
         <div className="tv2-panel-title-wrap">
-          {view === "contact" && (
+          {showBack && (
             <button
               type="button"
               className="t-icon-btn"
               title={tr("返回", "Back")}
               aria-label={tr("返回", "Back")}
-              onClick={() => onChangeView(search ? "results" : "lists")}
+              onClick={handleBack}
             >
               ‹
             </button>
@@ -238,49 +245,6 @@ export default function PeoplePanel({
           <h2>{title}</h2>
         </div>
         <div className="tv2-panel-actions">
-          <div className="tv2-panel-tabs" role="tablist">
-            {(draftPlan || view === "plan") && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "plan"}
-                className={view === "plan" ? "on" : ""}
-                onClick={() => onChangeView("plan")}
-              >
-                {tr("条件", "Plan")}
-              </button>
-            )}
-            {search && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "results"}
-                className={view === "results" ? "on" : ""}
-                onClick={() => onChangeView("results")}
-              >
-                {tr("结果", "Results")}
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "lists"}
-              className={view === "lists" ? "on" : ""}
-              onClick={() => onChangeView("lists")}
-            >
-              {tr("名单", "Lists")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "schedules"}
-              className={view === "schedules" ? "on" : ""}
-              onClick={() => onChangeView("schedules")}
-            >
-              {tr("定时", "Schedules")}
-              {schedules.length > 0 && <span className="tv2-tab-count">{schedules.length}</span>}
-            </button>
-          </div>
           <button
             type="button"
             className="t-icon-btn"
@@ -313,7 +277,7 @@ export default function PeoplePanel({
                 onChange={(e) => onUpdateDraftPlan({ ...draftPlan, query: e.target.value })}
                 placeholder={tr("描述目标人群、赛道、阶段或背景…", "Describe role, domain, stage, or background…")}
               />
-              <div className="tv2-filter-row" style={{ marginTop: 8 }}>
+              <div className="tv2-filter-row" style={{ marginTop: 6 }}>
                 {(
                   [
                     ["all", tr("不限", "Any")],
@@ -337,9 +301,9 @@ export default function PeoplePanel({
 
             <div className="tv2-plan-block">
               <div className="tv2-plan-block-head">
-                <small>{tr("筛选与排序条件", "Search criteria")}</small>
+                <small>{tr("筛选条件", "Criteria")}</small>
                 <span className="tv2-plan-hint">
-                  {tr("必选 = 过滤 · 加分 = 排序", "Required filters · Preference ranks")}
+                  {tr("必选过滤 · 加分排序", "Required filters · Preference ranks")}
                 </span>
               </div>
 
@@ -355,11 +319,6 @@ export default function PeoplePanel({
                       type="button"
                       className={`tv2-req-toggle${c.required ? " required" : ""}`}
                       onClick={() => updateCriterion(c.id, { required: !c.required })}
-                      title={
-                        c.required
-                          ? tr("当前为必选条件，点击切换为加分项", "Required (click to switch to Preference)")
-                          : tr("当前为加分项，点击切换为必选条件", "Preference (click to switch to Required)")
-                      }
                     >
                       {c.required ? tr("必选", "Required") : tr("加分", "Preference")}
                     </button>
@@ -368,7 +327,6 @@ export default function PeoplePanel({
                       className="tv2-crit-del"
                       onClick={() => removeCriterion(c.id)}
                       aria-label={tr("删除条件", "Remove criterion")}
-                      title={tr("删除条件", "Remove")}
                     >
                       ×
                     </button>
@@ -386,7 +344,7 @@ export default function PeoplePanel({
                       addCriterion();
                     }
                   }}
-                  placeholder={tr("添加新条件，如：有 AI Infra 背景或常驻新加坡…", "Add a criterion, e.g. AI infra or Singapore-based…")}
+                  placeholder={tr("补充一条条件…", "Add a criterion…")}
                 />
                 <button
                   type="button"
@@ -400,12 +358,6 @@ export default function PeoplePanel({
             </div>
 
             <div className="tv2-plan-footer">
-              <p className="t-muted" style={{ margin: 0, fontSize: 12 }}>
-                {tr(
-                  "将通过多源瀑布流（Exa 语义检索 / 实时网页 / Firecrawl / 联系人补全）逐条核验证据并排序。",
-                  "Runs multi-source waterfall (Exa neural / live web / Firecrawl / enrichment) with per-criterion verification.",
-                )}
-              </p>
               <button
                 type="button"
                 className="tv2-btn primary"
@@ -414,8 +366,8 @@ export default function PeoplePanel({
                 onClick={() => onExecutePlan(draftPlan)}
               >
                 {searching
-                  ? tr("正在多源检索与证据核验…", "Searching & verifying sources…")
-                  : tr("按以上条件开始找人", "Search people")}
+                  ? tr("正在多源检索与核验…", "Searching & verifying…")
+                  : tr("开始找人", "Search people")}
               </button>
             </div>
           </div>
@@ -425,63 +377,81 @@ export default function PeoplePanel({
           <>
             <div className="tv2-panel-meta-box">
               <div className="tv2-meta-head-row">
-                <small>{tr("当前检索需求", "Active search")}</small>
-                <button
-                  type="button"
-                  className="tv2-inline-link"
-                  onClick={onEditCriteriaFromSearch}
-                >
-                  {tr("修改条件", "Edit criteria")}
-                </button>
-              </div>
-              <strong>{search.query}</strong>
-
-              {search.providers_used.length > 0 && (
-                <div className="tv2-provider-row">
-                  <span className="tv2-provider-label">{tr("数据源：", "Sources:")}</span>
+                <div className="tv2-provider-row" style={{ marginTop: 0 }}>
                   {search.providers_used.map((prov) => (
                     <span key={prov} className="tv2-provider-chip">
                       {providerLabel(prov)}
                     </span>
                   ))}
                 </div>
-              )}
-
-              <div className="t-chip-row" style={{ marginTop: 8 }}>
-                {search.criteria.map((c) => (
-                  <span key={c.id} className={`t-chip${c.required ? " accent" : ""}`}>
-                    {c.required ? tr("必选 · ", "Req · ") : ""}
-                    {c.text}
-                  </span>
-                ))}
+                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="tv2-inline-link"
+                    onClick={onEditCriteriaFromSearch}
+                  >
+                    {tr("调整条件", "Edit criteria")}
+                  </button>
+                </div>
               </div>
+              <strong style={{ display: "block", marginTop: 4 }}>{search.query}</strong>
 
-              <div className="tv2-schedule-bar">
-                <select
-                  value={scheduleCadence}
-                  onChange={(e) => setScheduleCadence(e.target.value as ScheduleCadence)}
-                  aria-label={tr("定时找人频率", "Search schedule cadence")}
-                >
-                  <option value="every_6h">{tr("每 6 小时追踪", "Every 6 hours")}</option>
-                  <option value="daily">{tr("每天定时追踪", "Daily check")}</option>
-                  <option value="weekly">{tr("每周定时追踪", "Weekly check")}</option>
-                </select>
+              <div className="tv2-autotrack-row">
                 <button
                   type="button"
-                  className="tv2-btn"
-                  style={{ padding: "5px 10px", fontSize: 12 }}
-                  onClick={() => void handleSaveSchedule()}
+                  className={`tv2-autotrack-btn${matchingSchedule ? " on" : ""}`}
+                  onClick={() => void toggleAutoTrack()}
                 >
-                  {scheduleSavedHint ? tr("✓ 已保存定时", "✓ Scheduled") : tr("设为定时找人", "Schedule search")}
+                  <i />
+                  {matchingSchedule
+                    ? tr("每日自动追踪中 ▾", "Tracking daily ▾")
+                    : tr("开启每日自动追踪", "Auto-track daily")}
                 </button>
+                {schedules.length > 0 && !matchingSchedule && (
+                  <button
+                    type="button"
+                    className="tv2-inline-link"
+                    onClick={() => setTrackingOpen((o) => !o)}
+                  >
+                    {tr(`已追踪 ${schedules.length} 项`, `${schedules.length} active`)}
+                  </button>
+                )}
               </div>
+
+              {trackingOpen && schedules.length > 0 && (
+                <div className="tv2-autotrack-drawer">
+                  {schedules.map((sch) => (
+                    <div key={sch.id} className="tv2-autotrack-item">
+                      <span>{sch.query}</span>
+                      <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="tv2-inline-link"
+                          disabled={runningScheduleId === sch.id}
+                          onClick={() => onRunScheduleNow(sch.id)}
+                        >
+                          {runningScheduleId === sch.id ? tr("运行中…", "Running…") : tr("立即搜", "Run")}
+                        </button>
+                        <button
+                          type="button"
+                          className="tv2-inline-link"
+                          style={{ color: "#fca5a5" }}
+                          onClick={() => onDeleteSchedule(sch.id)}
+                        >
+                          {tr("停止", "Stop")}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="tv2-judgment-box">
               <div className="tv2-judgment-title">
                 {tr(
-                  "如果两位候选人都满足必选条件，你希望我优先展示谁？",
-                  "If two people meet your requirements, who should I show first?",
+                  "两位都符合条件时，优先把谁排前面？",
+                  "If two people match, who should come first?",
                 )}
               </div>
               <div className="tv2-judgment-opts">
@@ -492,7 +462,7 @@ export default function PeoplePanel({
                   onClick={() => onChangeRankingPref("fit")}
                 >
                   <strong>{tr("最贴合业务", "Closest to the work")}</strong>
-                  <span>{tr("按背景与条件匹配度优先", "Rank by domain & evidence fit")}</span>
+                  <span>{tr("按背景匹配度优先", "Best domain fit")}</span>
                 </button>
                 <button
                   type="button"
@@ -500,8 +470,8 @@ export default function PeoplePanel({
                   disabled={searching}
                   onClick={() => onChangeRankingPref("warm")}
                 >
-                  <strong>{tr("有熟人 / 易触达", "A connection I can start with")}</strong>
-                  <span>{tr("优先有引荐路径或已补全邮箱", "Prefer warm paths & direct email")}</span>
+                  <strong>{tr("更容易触达", "Easier to reach")}</strong>
+                  <span>{tr("优先熟人路径或有邮箱", "Warm path or email")}</span>
                 </button>
               </div>
             </div>
@@ -519,12 +489,7 @@ export default function PeoplePanel({
                           <small>{tr(p.roleZh, p.roleEn)}{p.org ? ` · ${p.org}` : ""}</small>
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: 5, alignItems: "center", flexShrink: 0 }}>
-                        {p.provider && (
-                          <span className="tv2-provider-chip">{providerLabel(p.provider)}</span>
-                        )}
-                        <span className="t-badge">{p.platform}</span>
-                      </div>
+                      <span className="t-badge">{p.platform}</span>
                     </div>
 
                     <p className="tv2-person-evidence">{tr(p.evidenceZh, p.evidenceEn)}</p>
@@ -545,7 +510,7 @@ export default function PeoplePanel({
 
                     <div className="tv2-person-meta">
                       {p.location && <span>{p.location}</span>}
-                      {p.via && <span className="tv2-warm-tag">{tr(`熟人路径 · ${p.via}`, `Warm via ${p.via}`)}</span>}
+                      {p.via && <span className="tv2-warm-tag">{tr(`熟人 · ${p.via}`, `Warm via ${p.via}`)}</span>}
                       {p.email && <span className="tv2-email-tag">{p.email}</span>}
                       {p.source_url && (
                         <a
@@ -554,14 +519,9 @@ export default function PeoplePanel({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          {tr("来源 ↗", "Source ↗")}
+                          {tr("主页 ↗", "Profile ↗")}
                         </a>
                       )}
-                    </div>
-
-                    <div className="tv2-person-verify">
-                      {tr("待核实：", "To verify: ")}
-                      {tr(p.verifyZh, p.verifyEn)}
                     </div>
 
                     <div className="tv2-person-actions">
@@ -591,59 +551,6 @@ export default function PeoplePanel({
               })}
             </div>
           </>
-        )}
-
-        {view === "schedules" && (
-          <div className="tv2-people-list">
-            {schedules.length === 0 ? (
-              <div className="tv2-panel-meta-box">
-                <strong>{tr("还没有定时找人任务", "No scheduled searches yet")}</strong>
-                <p className="t-muted" style={{ marginTop: 6 }}>
-                  {tr(
-                    "在找人结果页点击「设为定时找人」，云端分身就会按周期自动检索新候选人并推送给你。",
-                    "Save any search as a schedule from the Results tab — your cloud Twin will run it automatically and notify you when new matches appear.",
-                  )}
-                </p>
-              </div>
-            ) : (
-              schedules.map((sch) => (
-                <article key={sch.id} className="tv2-schedule-card">
-                  <div className="tv2-person-top">
-                    <strong style={{ fontSize: 13.5 }}>{sch.query}</strong>
-                    <span className="tv2-provider-chip">{cadenceLabel(sch.cadence)}</span>
-                  </div>
-                  <div className="tv2-person-meta">
-                    <span>
-                      {tr("下次执行：", "Next run: ")}
-                      {sch.next_run_at.slice(0, 16).replace("T", " ")}
-                    </span>
-                    <span>
-                      {tr(`上次命中 ${sch.last_match_count} 人`, `Last: ${sch.last_match_count} matches`)}
-                    </span>
-                  </div>
-                  <div className="tv2-person-actions" style={{ justifyContent: "space-between" }}>
-                    <button
-                      type="button"
-                      className="tv2-btn primary"
-                      disabled={runningScheduleId === sch.id}
-                      onClick={() => onRunScheduleNow(sch.id)}
-                    >
-                      {runningScheduleId === sch.id
-                        ? tr("执行中…", "Running…")
-                        : tr("立即运行一次", "Run now")}
-                    </button>
-                    <button
-                      type="button"
-                      className="tv2-btn danger"
-                      onClick={() => onDeleteSchedule(sch.id)}
-                    >
-                      {tr("删除", "Delete")}
-                    </button>
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
         )}
 
         {view === "lists" && (
@@ -786,6 +693,15 @@ export default function PeoplePanel({
                   </>
                 )}
               </div>
+
+              {!emailStatus?.configured && onQuickConnectEmail && (
+                <div className="tv2-proactive-nudge">
+                  <span>{tr("连上 Gmail 后，分身可直接发出邮件并自动盯回信", "Connect Gmail so your Twin can send & track replies")}</span>
+                  <button type="button" className="tv2-inline-link" onClick={onQuickConnectEmail}>
+                    {tr("立即授权 →", "Connect →")}
+                  </button>
+                </div>
+              )}
 
               <div className="tv2-takeover-bar">
                 <div>

@@ -40,6 +40,7 @@ import ContactsWorkspace from "./ContactsWorkspace";
 import PeoplePanel, { type PeoplePanelView } from "./PeoplePanel";
 import SettingsWorkspace from "./SettingsWorkspace";
 import AppDiscoverPopover from "./AppDiscoverPopover";
+import QuickConnectModal, { type QuickConnectScope } from "./ProactiveAuthModal";
 import { appDisplayName, getEcoApp } from "./ecoApps";
 import {
   INITIAL_CONTACTS,
@@ -207,6 +208,8 @@ export default function TwinScreen() {
   const [channelNotice, setChannelNotice] = useState("");
   const [activeAppId, setActiveAppId] = useState<string | null>(() => new URLSearchParams(location.search).get("app"));
   const activeApp = useMemo(() => getEcoApp(activeAppId), [activeAppId]);
+  const [quickConnectScope, setQuickConnectScope] = useState<QuickConnectScope | null>(null);
+  const [authNudgeDismissed, setAuthNudgeDismissed] = useState(false);
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
     return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
@@ -311,10 +314,10 @@ export default function TwinScreen() {
   }, [client, subject, savedTwin, load]);
 
   useEffect(() => {
-    if (section === "settings" && twinId && !grants) {
+    if (phase === "thread" && twinId && !grants) {
       client.grants(twinId).then(setGrants).catch(() => undefined);
     }
-  }, [section, twinId, grants, client]);
+  }, [phase, twinId, grants, client]);
 
   useEffect(() => {
     setAvatar(twinId ? readAvatar(subject, twinId) : null);
@@ -960,6 +963,14 @@ export default function TwinScreen() {
 
   const unreadContactsCount = contacts.filter((c) => c.unread).length;
 
+  const mailConnected = Boolean(
+    outreachChannels?.email?.configured ||
+      grants?.may_request?.some((s) => s.id === "mail" && Boolean(s.connection)),
+  );
+  const gitConnected = Boolean(
+    grants?.may_request?.some((s) => s.id === "git" && Boolean(s.connection)),
+  );
+
   // Standalone Sapphire & Pearl Dark Glass Workspace aligned with Product Layout!
   if (phase === "thread" && thread && twinId && !profilePage) {
     return (
@@ -1064,6 +1075,11 @@ export default function TwinScreen() {
                 latestSearch={latestSearch}
                 panelOpen={panelOpen}
                 activeApp={activeApp}
+                mailConnected={mailConnected}
+                gitConnected={gitConnected}
+                showAuthNudge={!authNudgeDismissed}
+                onDismissAuthNudge={() => setAuthNudgeDismissed(true)}
+                onQuickConnect={(sc) => setQuickConnectScope(sc)}
                 onExitApp={() => setActiveAppId(null)}
                 onSay={say}
                 onOpenSettings={() => {
@@ -1119,6 +1135,7 @@ export default function TwinScreen() {
                   onUpdateEmail={handleUpdateContactEmail}
                   onApproveDraft={handleApproveDraft}
                   onSendMessage={handleSendContactMessage}
+                  onQuickConnectEmail={() => setQuickConnectScope("mail")}
                   onClose={() => setPanelOpen(false)}
                 />
               )}
@@ -1157,10 +1174,7 @@ export default function TwinScreen() {
               onApproveDraft={handleApproveDraft}
               onSendMessage={handleSendContactMessage}
               onOpenPeopleLists={handleOpenPeopleLists}
-              onOpenSettings={() => {
-                setSection("settings");
-                if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
-              }}
+              onOpenSettings={() => setQuickConnectScope("mail")}
             />
           )}
           {section === "settings" && (
@@ -1182,6 +1196,19 @@ export default function TwinScreen() {
           twinId={twinId}
           open={overviewOpen}
           onClose={() => setOverviewOpen(false)}
+        />
+
+        <QuickConnectModal
+          scope={quickConnectScope}
+          busy={busy}
+          onConnect={async (body) => {
+            await connect(body);
+            if (peopleApi) {
+              const ch = await peopleApi.outreachChannels().catch(() => null);
+              if (ch) setOutreachChannels(ch);
+            }
+          }}
+          onClose={() => setQuickConnectScope(null)}
         />
 
         {push.latestEvent && (
