@@ -39,6 +39,8 @@ import MemoryWorkspace from "./MemoryWorkspace";
 import ContactsWorkspace from "./ContactsWorkspace";
 import PeoplePanel, { type PeoplePanelView } from "./PeoplePanel";
 import SettingsWorkspace from "./SettingsWorkspace";
+import AppDiscoverPopover from "./AppDiscoverPopover";
+import { appDisplayName, getEcoApp } from "./ecoApps";
 import {
   INITIAL_CONTACTS,
   runPeopleSearch,
@@ -199,6 +201,8 @@ export default function TwinScreen() {
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
   const [outreachChannels, setOutreachChannels] = useState<OutreachChannelsStatus | null>(null);
   const [channelNotice, setChannelNotice] = useState("");
+  const [activeAppId, setActiveAppId] = useState<string | null>(() => new URLSearchParams(location.search).get("app"));
+  const activeApp = useMemo(() => getEcoApp(activeAppId), [activeAppId]);
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
     return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
@@ -957,9 +961,19 @@ export default function TwinScreen() {
     return (
       <div className="tv2-root">
         <nav className="tv2-rail" aria-label={tr("工作台导航", "Workspace")}>
-          <div className="tv2-brand">
-            <span className="tv2-brand-dot" />
-            <span>LokaChat</span>
+          <div className="tv2-rail-head">
+            <div className="tv2-brand">
+              <span className="tv2-brand-dot" />
+              <span>LokaChat</span>
+            </div>
+            <AppDiscoverPopover
+              activeApp={activeApp}
+              onSelectApp={(app) => {
+                setActiveAppId(app.id);
+                setSection("chat");
+              }}
+              onExitApp={() => setActiveAppId(null)}
+            />
           </div>
           <div className="tv2-nav">
             <button
@@ -972,6 +986,9 @@ export default function TwinScreen() {
                 <path d="M4 4h16v12H9l-5 4z" />
               </svg>
               <span>{tr("我的分身", "My Twin")}</span>
+              {activeApp && (
+                <span className="tv2-rail-app-chip">{appDisplayName(activeApp)}</span>
+              )}
             </button>
             <button
               type="button"
@@ -1042,6 +1059,8 @@ export default function TwinScreen() {
                 error={error}
                 latestSearch={latestSearch}
                 panelOpen={panelOpen}
+                activeApp={activeApp}
+                onExitApp={() => setActiveAppId(null)}
                 onSay={say}
                 onOpenSettings={() => {
                   setSection("settings");

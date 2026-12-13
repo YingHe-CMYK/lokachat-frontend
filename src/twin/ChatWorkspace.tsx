@@ -6,6 +6,8 @@ import { useTwinSession } from "./TwinSession";
 import { useTwinSpeech } from "./useTwinSpeech";
 import { detectPeopleIntent, type AudienceKind } from "./peopleData";
 import type { LiveSearchResult } from "./peopleApi";
+import { appDisplayName, type EcoApp } from "./ecoApps";
+import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -18,6 +20,8 @@ export default function ChatWorkspace({
   error,
   latestSearch,
   panelOpen,
+  activeApp,
+  onExitApp,
   onSay,
   onOpenSettings,
   onInspectRecall,
@@ -34,6 +38,8 @@ export default function ChatWorkspace({
   error: string;
   latestSearch: LiveSearchResult | null;
   panelOpen: boolean;
+  activeApp: EcoApp | null;
+  onExitApp: () => void;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
   onInspectRecall: (nodeIds: string[]) => void;
@@ -45,6 +51,13 @@ export default function ChatWorkspace({
   const [draft, setDraft] = useState("");
   const [recallIds, setRecallIds] = useState<string[]>([]);
   const [voiceHint, setVoiceHint] = useState("");
+  const [activeCatId, setActiveCatId] = useState<string>("");
+
+  useEffect(() => {
+    if (activeApp && activeApp.categories.length > 0) {
+      setActiveCatId(activeApp.categories[0].id);
+    }
+  }, [activeApp?.id]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
   const lastSpokenMsgIdx = useRef<number>(thread.messages.length - 1);
@@ -239,10 +252,36 @@ export default function ChatWorkspace({
     }
   }
 
+  const activeCategory = activeApp
+    ? activeApp.categories.find((c) => c.id === activeCatId) ?? activeApp.categories[0]
+    : null;
+
   return (
     <div className="tv2-chat-page">
       <div className="tv2-chat-topbar">
-        <div className="tv2-chat-top-spacer" />
+        <div className="tv2-chat-top-spacer">
+          {activeApp && (
+            <div className="tv2-app-stage-bar">
+              <EcoAppGlyph app={activeApp} size={22} />
+              <strong>{appDisplayName(activeApp)}</strong>
+              {activeApp.url ? (
+                <a
+                  className="tv2-source-link"
+                  href={activeApp.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {tr("打开原站 ↗", "Open site ↗")}
+                </a>
+              ) : (
+                <span className="tv2-app-dev-tag">{tr("开发中 · 预览", "In Dev · Preview")}</span>
+              )}
+              <button type="button" className="tv2-inline-link" onClick={onExitApp}>
+                {tr("退出应用", "Exit app")}
+              </button>
+            </div>
+          )}
+        </div>
         <div className="tv2-header-tools" role="group" aria-label={tr("快捷工具", "Twin shortcuts")}>
           <button
             type="button"
@@ -272,22 +311,62 @@ export default function ChatWorkspace({
         </div>
       </div>
 
-      <div className="tv2-chat-head">
-        <div className="tv2-orb-wrap">
-          <Orb className="tv2-orb" mode={mode} level={level} />
+      {activeApp ? (
+        <div className="tv2-app-hero-stage" style={{ ["--app-accent" as string]: activeApp.accent }}>
+          <div className="tv2-app-hero-title">
+            <EcoAppGlyph app={activeApp} size={42} />
+            <h1>{tr(activeApp.heroZh, activeApp.heroEn)}</h1>
+          </div>
+
+          <div className="tv2-app-cat-tabs" role="tablist">
+            {activeApp.categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory?.id === cat.id}
+                className={activeCategory?.id === cat.id ? "on" : ""}
+                onClick={() => setActiveCatId(cat.id)}
+              >
+                {tr(cat.labelZh, cat.labelEn)}
+              </button>
+            ))}
+          </div>
+
+          {activeCategory && (
+            <div className="tv2-app-prompt-pills">
+              {activeCategory.prompts.map((pr, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="tv2-app-prompt-pill"
+                  disabled={busy}
+                  onClick={() => sendWithVoiceSync(tr(pr.promptZh, pr.promptEn))}
+                >
+                  {tr(pr.labelZh, pr.labelEn)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="tv2-presence-status" data-mode={mode}>
-          <i />
-          <span>{statusText}</span>
+      ) : (
+        <div className="tv2-chat-head">
+          <div className="tv2-orb-wrap">
+            <Orb className="tv2-orb" mode={mode} level={level} />
+          </div>
+          <div className="tv2-presence-status" data-mode={mode}>
+            <i />
+            <span>{statusText}</span>
+          </div>
+          <ThoughtsPanel
+            twinId={twinId}
+            onPickPrompt={(txt) => {
+              setDraft(txt);
+              inputRef.current?.focus();
+            }}
+          />
         </div>
-        <ThoughtsPanel
-          twinId={twinId}
-          onPickPrompt={(txt) => {
-            setDraft(txt);
-            inputRef.current?.focus();
-          }}
-        />
-      </div>
+      )}
 
       <div ref={streamRef} className="tv2-stream" role="log" aria-label={tr("对话记录", "Conversation")}>
         {thread.messages.length === 0 && !live && (
@@ -401,7 +480,11 @@ export default function ChatWorkspace({
             ref={inputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")}
+            placeholder={
+              activeApp
+                ? tr(activeApp.placeholderZh, activeApp.placeholderEn)
+                : tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")
+            }
             disabled={busy}
           />
           <button
@@ -442,43 +525,45 @@ export default function ChatWorkspace({
           </button>
         </form>
 
-        <div className="tv2-people-bar" role="group" aria-label={tr("快捷找人入口", "Find people shortcuts")}>
-          <button
-            type="button"
-            className="tv2-starter-pill"
-            onClick={() => quickSearch("investors", "帮我找关注 AI 订阅制与早期增长融资的投资人", "Find seed investors backing AI subscription & growth rounds")}
-          >
-            {tr("找投资人", "Investors")}
-          </button>
-          <button
-            type="button"
-            className="tv2-starter-pill"
-            onClick={() => quickSearch("projects", "帮我找在做语音 AI 或算力工具的项目团队", "Find project teams building voice AI or GPU tools")}
-          >
-            {tr("找项目方", "Project teams")}
-          </button>
-          <button
-            type="button"
-            className="tv2-starter-pill"
-            onClick={() => quickSearch("partners", "帮我找有 ML 基础设施或产品冷启动经验的合作伙伴", "Find partners with ML infra or 0-to-1 product experience")}
-          >
-            {tr("找合作伙伴", "Partners")}
-          </button>
-          <button
-            type="button"
-            className="tv2-starter-pill"
-            onClick={() => quickSearch("users", "帮我找愿意体验 AI 分身并给反馈的早期内测用户", "Find early beta users willing to test an AI Twin workflow")}
-          >
-            {tr("找试用用户", "Users")}
-          </button>
-          <button
-            type="button"
-            className="tv2-starter-pill accent"
-            onClick={onOpenPeopleLists}
-          >
-            {tr("精选名单 ▾", "People lists ▾")}
-          </button>
-        </div>
+        {!activeApp && (
+          <div className="tv2-people-bar" role="group" aria-label={tr("快捷找人入口", "Find people shortcuts")}>
+            <button
+              type="button"
+              className="tv2-starter-pill"
+              onClick={() => quickSearch("investors", "帮我找关注 AI 订阅制与早期增长融资的投资人", "Find seed investors backing AI subscription & growth rounds")}
+            >
+              {tr("找投资人", "Investors")}
+            </button>
+            <button
+              type="button"
+              className="tv2-starter-pill"
+              onClick={() => quickSearch("projects", "帮我找在做语音 AI 或算力工具的项目团队", "Find project teams building voice AI or GPU tools")}
+            >
+              {tr("找项目方", "Project teams")}
+            </button>
+            <button
+              type="button"
+              className="tv2-starter-pill"
+              onClick={() => quickSearch("partners", "帮我找有 ML 基础设施或产品冷启动经验的合作伙伴", "Find partners with ML infra or 0-to-1 product experience")}
+            >
+              {tr("找合作伙伴", "Partners")}
+            </button>
+            <button
+              type="button"
+              className="tv2-starter-pill"
+              onClick={() => quickSearch("users", "帮我找愿意体验 AI 分身并给反馈的早期内测用户", "Find early beta users willing to test an AI Twin workflow")}
+            >
+              {tr("找试用用户", "Users")}
+            </button>
+            <button
+              type="button"
+              className="tv2-starter-pill accent"
+              onClick={onOpenPeopleLists}
+            >
+              {tr("精选名单 ▾", "People lists ▾")}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
