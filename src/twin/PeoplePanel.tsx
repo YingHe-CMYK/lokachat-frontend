@@ -6,14 +6,16 @@ import {
   type ContactRecord,
   type PersonCandidate,
 } from "./peopleData";
-import type {
-  EditableCriterion,
-  EnrichedCandidate,
-  LiveSearchResult,
-  PeoplePlan,
-  PeopleSchedule,
-  RankingPref,
-  ScheduleCadence,
+import {
+  profileOpenUrl,
+  type EditableCriterion,
+  type EmailChannelStatus,
+  type EnrichedCandidate,
+  type LiveSearchResult,
+  type PeoplePlan,
+  type PeopleSchedule,
+  type RankingPref,
+  type ScheduleCadence,
 } from "./peopleApi";
 
 export type PeoplePanelView = "plan" | "results" | "lists" | "schedules" | "contact";
@@ -62,6 +64,7 @@ export default function PeoplePanel({
   runningScheduleId,
   contacts,
   activeContactId,
+  emailStatus,
   onChangeView,
   onUpdateDraftPlan,
   onExecutePlan,
@@ -73,6 +76,7 @@ export default function PeoplePanel({
   onSelectContact,
   onAddContact,
   onToggleTakeOver,
+  onUpdateEmail,
   onApproveDraft,
   onSendMessage,
   onClose,
@@ -88,6 +92,7 @@ export default function PeoplePanel({
   runningScheduleId: string | null;
   contacts: ContactRecord[];
   activeContactId: string | null;
+  emailStatus: EmailChannelStatus | null;
   onChangeView: (v: PeoplePanelView) => void;
   onUpdateDraftPlan: (next: PeoplePlan) => void;
   onExecutePlan: (plan: PeoplePlan) => void;
@@ -99,8 +104,9 @@ export default function PeoplePanel({
   onSelectContact: (contactId: string) => void;
   onAddContact: (person: EnrichedCandidate | PersonCandidate, goal?: string) => void;
   onToggleTakeOver: (contactId: string) => void;
-  onApproveDraft: (contactId: string, msgId: string) => void;
-  onSendMessage: (contactId: string, text: string) => void;
+  onUpdateEmail: (contactId: string, email: string) => void;
+  onApproveDraft: (contactId: string, msgId: string, mode?: "email" | "manual_social") => void;
+  onSendMessage: (contactId: string, text: string, mode?: "email" | "manual_social") => void;
   onClose: () => void;
 }) {
   const [listFilter, setListFilter] = useState<"all" | AudienceKind>("all");
@@ -110,6 +116,9 @@ export default function PeoplePanel({
   const [newCritText, setNewCritText] = useState("");
   const [scheduleCadence, setScheduleCadence] = useState<ScheduleCadence>("daily");
   const [scheduleSavedHint, setScheduleSavedHint] = useState(false);
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const draggingRef = useRef(false);
 
   const activeContact = useMemo(
@@ -723,6 +732,60 @@ export default function PeoplePanel({
               <p className="tv2-person-evidence" style={{ marginTop: 8 }}>
                 {tr(activeContact.person.evidenceZh, activeContact.person.evidenceEn)}
               </p>
+
+              <div className="tv2-panel-email-row">
+                {editingEmail ? (
+                  <form
+                    className="tv2-inline-email-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onUpdateEmail(activeContact.id, emailInput.trim());
+                      setEditingEmail(false);
+                    }}
+                  >
+                    <input
+                      type="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="name@company.com"
+                      autoFocus
+                    />
+                    <button type="submit" className="tv2-btn primary" style={{ padding: "4px 9px", fontSize: 11.5 }}>
+                      {tr("保存", "Save")}
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    {activeContact.person.email ? (
+                      <span className="tv2-email-tag">{activeContact.person.email}</span>
+                    ) : (
+                      <span className="t-muted" style={{ fontSize: 12 }}>
+                        {tr("未填邮箱", "No email")}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="tv2-inline-link"
+                      onClick={() => {
+                        setEmailInput(activeContact.person.email ?? "");
+                        setEditingEmail(true);
+                      }}
+                    >
+                      {activeContact.person.email ? tr("改邮箱", "Edit") : tr("+ 填邮箱", "+ Add email")}
+                    </button>
+                    <a
+                      className="tv2-source-link"
+                      href={profileOpenUrl(activeContact.person)}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ marginLeft: "auto" }}
+                    >
+                      {activeContact.person.platform} ↗
+                    </a>
+                  </>
+                )}
+              </div>
+
               <div className="tv2-takeover-bar">
                 <div>
                   <strong>
@@ -760,14 +823,50 @@ export default function PeoplePanel({
                     <small>{m.at}</small>
                   </div>
                   <p>{m.text}</p>
+                  {m.delivery_status === "delivered_email" && (
+                    <span className="tv2-delivery-badge ok">{tr("✓ 已通过真实邮件发出", "✓ Delivered via Email")}</span>
+                  )}
+                  {m.delivery_status === "manual_social" && (
+                    <span className="tv2-delivery-badge ok">{tr("✓ 已标记站外发送", "✓ Marked sent on social")}</span>
+                  )}
+                  {m.delivery_status === "email_failed" && (
+                    <span className="tv2-delivery-badge err">
+                      {tr(`⚠ 邮件失败：${m.delivery_error || ""}`, `⚠ Email failed: ${m.delivery_error || ""}`)}
+                    </span>
+                  )}
                   {m.status === "draft" && (
                     <div className="tv2-action-row" style={{ marginTop: 6 }}>
+                      {activeContact.person.email && (
+                        <button
+                          type="button"
+                          className="tv2-btn primary"
+                          onClick={() => onApproveDraft(activeContact.id, m.id, "email")}
+                        >
+                          {emailStatus?.configured
+                            ? tr("批准并发送邮件", "Approve & send email")
+                            : tr("批准发信", "Approve & send")}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="tv2-btn primary"
-                        onClick={() => onApproveDraft(activeContact.id, m.id)}
+                        className={`tv2-btn${activeContact.person.email ? "" : " primary"}`}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(m.text).catch(() => undefined);
+                          setCopiedId(m.id);
+                          setTimeout(() => setCopiedId((cur) => (cur === m.id ? null : cur)), 2400);
+                          window.open(profileOpenUrl(activeContact.person), "_blank", "noopener,noreferrer");
+                        }}
                       >
-                        {tr("批准并发送", "Approve & send")}
+                        {copiedId === m.id
+                          ? tr("✓ 已复制并打开", "✓ Copied")
+                          : tr(`复制并去 ${activeContact.person.platform} ↗`, `Copy & open ${activeContact.person.platform} ↗`)}
+                      </button>
+                      <button
+                        type="button"
+                        className="tv2-btn"
+                        onClick={() => onApproveDraft(activeContact.id, m.id, "manual_social")}
+                      >
+                        {tr("标为已发", "Mark sent")}
                       </button>
                     </div>
                   )}
@@ -780,7 +879,7 @@ export default function PeoplePanel({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!replyDraft.trim()) return;
-                onSendMessage(activeContact.id, replyDraft.trim());
+                onSendMessage(activeContact.id, replyDraft.trim(), activeContact.person.email ? "email" : "manual_social");
                 setReplyDraft("");
               }}
             >
@@ -794,7 +893,7 @@ export default function PeoplePanel({
                 }
               />
               <button type="submit" className="tv2-btn primary" disabled={!replyDraft.trim()}>
-                {tr("发送", "Send")}
+                {activeContact.person.email && emailStatus?.configured ? tr("发邮件", "Email") : tr("发送", "Send")}
               </button>
             </form>
           </div>

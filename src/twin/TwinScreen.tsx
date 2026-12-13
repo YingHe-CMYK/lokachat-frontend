@@ -49,6 +49,7 @@ import {
 import {
   createPeopleApi,
   type EditableCriterion,
+  type EmailChannelStatus,
   type EnrichedCandidate,
   type LiveSearchResult,
   type PeoplePlan,
@@ -195,6 +196,7 @@ export default function TwinScreen() {
   const [searchingPeople, setSearchingPeople] = useState(false);
   const [schedules, setSchedules] = useState<PeopleSchedule[]>([]);
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
+  const [emailStatus, setEmailStatus] = useState<EmailChannelStatus | null>(null);
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
     return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
@@ -533,7 +535,8 @@ export default function TwinScreen() {
       peopleApi.listContacts().catch(() => null),
       peopleApi.listSearches().catch(() => null),
       peopleApi.listSchedules().catch(() => null),
-    ]).then(([savedContacts, savedSearches, savedSchedules]) => {
+      peopleApi.emailStatus().catch(() => null),
+    ]).then(([savedContacts, savedSearches, savedSchedules, mailStatus]) => {
       if (!active) return;
       if (savedContacts && savedContacts.length > 0) {
         setContacts(savedContacts);
@@ -549,6 +552,9 @@ export default function TwinScreen() {
       }
       if (savedSchedules) {
         setSchedules(savedSchedules);
+      }
+      if (mailStatus) {
+        setEmailStatus(mailStatus);
       }
     });
     return () => { active = false; };
@@ -785,7 +791,19 @@ export default function TwinScreen() {
     }
   };
 
-  const handleApproveDraft = (contactId: string, msgId: string) => {
+  const handleUpdateContactEmail = (contactId: string, email: string) => {
+    setContacts((prev) =>
+      prev.map((c) => (c.id === contactId ? { ...c, person: { ...c.person, email: email || undefined } } : c)),
+    );
+    if (peopleApi) {
+      peopleApi
+        .patchContact(contactId, { email })
+        .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
+        .catch(() => undefined);
+    }
+  };
+
+  const handleApproveDraft = (contactId: string, msgId: string, mode?: "email" | "manual_social") => {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
@@ -794,20 +812,31 @@ export default function TwinScreen() {
               status: "waiting",
               unread: false,
               updatedAt: "Just now",
-              messages: c.messages.map((m) => (m.id === msgId ? { ...m, status: "sent" } : m)),
+              messages: c.messages.map((m) =>
+                m.id === msgId
+                  ? {
+                      ...m,
+                      status: "sent",
+                      delivery_status: mode === "manual_social" ? "manual_social" : m.delivery_status,
+                    }
+                  : m,
+              ),
             }
           : c,
       ),
     );
     if (peopleApi) {
       peopleApi
-        .approveDraft(contactId, msgId)
+        .approveDraft(contactId, msgId, {
+          deliver_email: mode !== "manual_social",
+          mode,
+        })
         .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
         .catch(() => undefined);
     }
   };
 
-  const handleSendContactMessage = (contactId: string, text: string) => {
+  const handleSendContactMessage = (contactId: string, text: string, mode?: "email" | "manual_social") => {
     setContacts((prev) =>
       prev.map((c) =>
         c.id === contactId
@@ -824,6 +853,7 @@ export default function TwinScreen() {
                   text,
                   at: "Just now",
                   status: "sent",
+                  delivery_status: mode === "manual_social" ? "manual_social" : "recorded_only",
                 },
               ],
             }
@@ -832,7 +862,10 @@ export default function TwinScreen() {
     );
     if (peopleApi) {
       peopleApi
-        .sendContactMessage(contactId, text)
+        .sendContactMessage(contactId, text, {
+          deliver_email: mode !== "manual_social",
+          mode,
+        })
         .then((saved) => setContacts((prev) => prev.map((c) => (c.id === contactId ? saved : c))))
         .catch(() => undefined);
     }
@@ -963,6 +996,7 @@ export default function TwinScreen() {
                   runningScheduleId={runningScheduleId}
                   contacts={contacts}
                   activeContactId={activeContactId}
+                  emailStatus={emailStatus}
                   onChangeView={setPanelView}
                   onUpdateDraftPlan={setDraftPlan}
                   onExecutePlan={(plan) => void handleExecutePlan(plan)}
@@ -980,6 +1014,7 @@ export default function TwinScreen() {
                   }}
                   onAddContact={handleAddContact}
                   onToggleTakeOver={handleToggleTakeOver}
+                  onUpdateEmail={handleUpdateContactEmail}
                   onApproveDraft={handleApproveDraft}
                   onSendMessage={handleSendContactMessage}
                   onClose={() => setPanelOpen(false)}
@@ -999,15 +1034,24 @@ export default function TwinScreen() {
             <ContactsWorkspace
               contacts={contacts}
               selectedId={activeContactId}
+              emailStatus={emailStatus}
               onSelect={(id) => {
                 setActiveContactId(id);
                 setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));
+                if (peopleApi) {
+                  peopleApi.patchContact(id, { unread: false }).catch(() => undefined);
+                }
               }}
               onToggleTakeOver={handleToggleTakeOver}
               onTogglePolicy={handleTogglePolicy}
+              onUpdateEmail={handleUpdateContactEmail}
               onApproveDraft={handleApproveDraft}
               onSendMessage={handleSendContactMessage}
               onOpenPeopleLists={handleOpenPeopleLists}
+              onOpenSettings={() => {
+                setSection("settings");
+                if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
+              }}
             />
           )}
           {section === "settings" && (

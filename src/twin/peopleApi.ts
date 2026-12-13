@@ -58,6 +58,20 @@ export interface PeopleSchedule {
   last_match_count: number;
 }
 
+export interface EmailChannelStatus {
+  configured: boolean;
+  provider: "connected_smtp" | "env_smtp" | "resend" | "none";
+  from_email: string | null;
+  host: string | null;
+}
+
+export function profileOpenUrl(person: { name: string; org?: string; platform?: string; source_url?: string }): string {
+  if (person.source_url) return person.source_url;
+  const q = encodeURIComponent(`${person.name} ${person.org ?? ""}`.trim());
+  if (person.platform === "X") return `https://x.com/search?q=${q}&f=user`;
+  return `https://www.linkedin.com/search/results/people/?keywords=${q}`;
+}
+
 async function req<T>(
   path: string,
   getToken?: () => Promise<string | null>,
@@ -238,6 +252,9 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
         },
       };
     },
+    async emailStatus(): Promise<EmailChannelStatus> {
+      return req<EmailChannelStatus>(`${base}/outreach/email-status`, getToken);
+    },
     async listContacts(): Promise<ContactRecord[]> {
       const raw = await req<{ contacts: Record<string, unknown>[] }>(`${base}/contacts`, getToken);
       return (raw.contacts ?? []).map(normalizeContact);
@@ -251,7 +268,14 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
     },
     async patchContact(
       contactId: string,
-      patch: Partial<{ status: ContactRecord["status"]; unread: boolean; take_over: boolean; policy: ContactRecord["policy"] }>,
+      patch: Partial<{
+        status: ContactRecord["status"];
+        unread: boolean;
+        take_over: boolean;
+        policy: ContactRecord["policy"];
+        email: string;
+        source_url: string;
+      }>,
     ): Promise<ContactRecord> {
       const raw = await req<Record<string, unknown>>(
         `${base}/contacts/${encodeURIComponent(contactId)}`,
@@ -260,19 +284,42 @@ export function createPeopleApi(twinId: string, getToken?: () => Promise<string 
       );
       return normalizeContact(raw);
     },
-    async sendContactMessage(contactId: string, text: string): Promise<ContactRecord> {
+    async sendContactMessage(
+      contactId: string,
+      text: string,
+      opts?: { deliver_email?: boolean; subject?: string; mode?: "email" | "manual_social" | "note" },
+    ): Promise<ContactRecord> {
       const raw = await req<Record<string, unknown>>(
         `${base}/contacts/${encodeURIComponent(contactId)}/messages`,
         getToken,
-        { method: "POST", body: JSON.stringify({ text }) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            text,
+            deliver_email: opts?.deliver_email ?? true,
+            subject: opts?.subject,
+            mode: opts?.mode,
+          }),
+        },
       );
       return normalizeContact(raw);
     },
-    async approveDraft(contactId: string, msgId: string): Promise<ContactRecord> {
+    async approveDraft(
+      contactId: string,
+      msgId: string,
+      opts?: { deliver_email?: boolean; subject?: string; mode?: "email" | "manual_social" },
+    ): Promise<ContactRecord> {
       const raw = await req<Record<string, unknown>>(
         `${base}/contacts/${encodeURIComponent(contactId)}/drafts/${encodeURIComponent(msgId)}/approve`,
         getToken,
-        { method: "POST" },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            deliver_email: opts?.deliver_email ?? true,
+            subject: opts?.subject,
+            mode: opts?.mode,
+          }),
+        },
       );
       return normalizeContact(raw);
     },

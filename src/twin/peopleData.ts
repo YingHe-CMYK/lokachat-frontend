@@ -15,6 +15,8 @@ export interface PersonCandidate {
   verifyEn: string;
   via?: string;
   tags: string[];
+  email?: string;
+  source_url?: string;
 }
 
 export interface OutreachMessage {
@@ -23,6 +25,10 @@ export interface OutreachMessage {
   text: string;
   at: string;
   status?: "sent" | "draft" | "received";
+  delivery_channel?: string;
+  delivery_status?: "delivered_email" | "email_failed" | "manual_social" | "recorded_only" | "received_email";
+  delivery_error?: string | null;
+  subject?: string | null;
 }
 
 export interface ContactRecord {

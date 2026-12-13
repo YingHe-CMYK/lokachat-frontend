@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { tr } from "../i18n";
-import type { ContactRecord } from "./peopleData";
+import type { ContactRecord, OutreachMessage } from "./peopleData";
+import { profileOpenUrl, type EmailChannelStatus } from "./peopleApi";
 
 function initials(name: string) {
   return name
@@ -18,27 +19,58 @@ function statusBadge(status: ContactRecord["status"]) {
   return { cls: "shadow", text: tr("等待对方回复", "Waiting") };
 }
 
+function deliveryBadge(m: OutreachMessage) {
+  if (m.delivery_status === "delivered_email") {
+    return { cls: "ok", text: tr("✓ 已通过真实邮件发出", "✓ Delivered via Email") };
+  }
+  if (m.delivery_status === "received_email") {
+    return { cls: "ok", text: tr("← 来自对方回信", "← Email reply") };
+  }
+  if (m.delivery_status === "manual_social") {
+    return { cls: "ok", text: tr("✓ 已标记站外私信发送", "✓ Marked sent on social") };
+  }
+  if (m.delivery_status === "email_failed") {
+    return {
+      cls: "err",
+      text: tr(
+        `⚠ 邮件发送失败：${m.delivery_error || "请检查邮箱配置"}`,
+        `⚠ Email failed: ${m.delivery_error || "check email settings"}`,
+      ),
+    };
+  }
+  return null;
+}
+
 export default function ContactsWorkspace({
   contacts,
   selectedId,
+  emailStatus,
   onSelect,
   onToggleTakeOver,
   onTogglePolicy,
+  onUpdateEmail,
   onApproveDraft,
   onSendMessage,
   onOpenPeopleLists,
+  onOpenSettings,
 }: {
   contacts: ContactRecord[];
   selectedId: string | null;
+  emailStatus: EmailChannelStatus | null;
   onSelect: (id: string) => void;
   onToggleTakeOver: (id: string) => void;
   onTogglePolicy: (id: string) => void;
-  onApproveDraft: (contactId: string, msgId: string) => void;
-  onSendMessage: (contactId: string, text: string) => void;
+  onUpdateEmail: (contactId: string, email: string) => void;
+  onApproveDraft: (contactId: string, msgId: string, mode?: "email" | "manual_social") => void;
+  onSendMessage: (contactId: string, text: string, mode?: "email" | "manual_social") => void;
   onOpenPeopleLists: () => void;
+  onOpenSettings: () => void;
 }) {
   const [filter, setFilter] = useState<"all" | "needs_reply" | "draft_ready" | "confirmed">("all");
   const [draft, setDraft] = useState("");
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const filtered = useMemo(
     () => (filter === "all" ? contacts : contacts.filter((c) => c.status === filter)),
@@ -50,6 +82,21 @@ export default function ContactsWorkspace({
     [contacts, filtered, selectedId],
   );
 
+  useEffect(() => {
+    setEditingEmail(false);
+    setEmailInput(active?.person.email ?? "");
+  }, [active?.id, active?.person.email]);
+
+  const copyAndOpenSocial = (msgId: string, text: string) => {
+    if (!active) return;
+    navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopiedId(msgId);
+    setTimeout(() => setCopiedId((cur) => (cur === msgId ? null : cur)), 2400);
+    window.open(profileOpenUrl(active.person), "_blank", "noopener,noreferrer");
+  };
+
+  const canSendRealEmail = Boolean(active?.person.email && emailStatus?.configured);
+
   return (
     <div className="tv2-page">
       <div className="tv2-contacts-wrap">
@@ -58,14 +105,31 @@ export default function ContactsWorkspace({
             <h1>{tr("联系人与外联", "Contacts")}</h1>
             <p className="tv2-page-sub">
               {tr(
-                "查看分身帮你找到并触达的联系人、往来记录与草稿；随时一键「本人接管」或交回分身协助",
-                "Track everyone your Twin reached out to, review drafts, and switch between Twin assists and Take over anytime",
+                "支持真实邮件收发闭环与 LinkedIn / X 防封号一键外联；随时可「本人接管」或交回分身协助",
+                "Real Email send & reply loop plus safe one-click LinkedIn / X outreach — switch between Twin assists and Take over anytime",
               )}
             </p>
           </div>
-          <button type="button" className="tv2-btn primary" onClick={onOpenPeopleLists}>
-            {tr("+ 浏览精选名单找人", "+ Browse people lists")}
-          </button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {emailStatus?.configured ? (
+              <span className="tv2-email-channel-pill ready">
+                <i />
+                {tr(`发信邮箱就绪：${emailStatus.from_email}`, `Email ready: ${emailStatus.from_email}`)}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="tv2-btn"
+                onClick={onOpenSettings}
+                title={tr("去设置里授权邮箱即可开启真实邮件收发", "Connect your mailbox in Settings to enable real Email send & reply")}
+              >
+                {tr("未连发信邮箱 · 去授权 →", "Connect Email in Settings →")}
+              </button>
+            )}
+            <button type="button" className="tv2-btn primary" onClick={onOpenPeopleLists}>
+              {tr("+ 浏览精选名单找人", "+ Browse people lists")}
+            </button>
+          </div>
         </div>
 
         <div className="tv2-filter-row">
@@ -113,7 +177,7 @@ export default function ContactsWorkspace({
                           <small>{c.updatedAt}</small>
                         </div>
                         <small className="tv2-contact-row-sub">
-                          {c.person.org} · {c.person.platform}
+                          {c.person.org} · {c.person.email ? "Email" : c.person.platform}
                         </small>
                         <p>{last?.text ?? c.goal}</p>
                         <div style={{ marginTop: 6 }}>
@@ -149,7 +213,8 @@ export default function ContactsWorkspace({
                         )}
                       </div>
                       <p className="t-muted" style={{ margin: "2px 0 0" }}>
-                        {tr(active.person.roleZh, active.person.roleEn)} · {active.person.org} · {active.person.location}
+                        {tr(active.person.roleZh, active.person.roleEn)} · {active.person.org}
+                        {active.person.location ? ` · ${active.person.location}` : ""}
                       </p>
                     </div>
                   </div>
@@ -173,6 +238,70 @@ export default function ContactsWorkspace({
                   </div>
                 </div>
 
+                <div className="tv2-outreach-channel-bar">
+                  <div className="tv2-channel-item">
+                    <small>{tr("对方邮箱", "Recipient email")}</small>
+                    {editingEmail ? (
+                      <form
+                        className="tv2-inline-email-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          onUpdateEmail(active.id, emailInput.trim());
+                          setEditingEmail(false);
+                        }}
+                      >
+                        <input
+                          type="email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder="name@company.com"
+                          autoFocus
+                        />
+                        <button type="submit" className="tv2-btn primary" style={{ padding: "4px 10px", fontSize: 12 }}>
+                          {tr("保存", "Save")}
+                        </button>
+                        <button
+                          type="button"
+                          className="tv2-btn"
+                          style={{ padding: "4px 9px", fontSize: 12 }}
+                          onClick={() => setEditingEmail(false)}
+                        >
+                          {tr("取消", "Cancel")}
+                        </button>
+                      </form>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        {active.person.email ? (
+                          <span className="tv2-email-tag">{active.person.email}</span>
+                        ) : (
+                          <span className="t-muted" style={{ fontSize: 12.5 }}>
+                            {tr("暂无邮箱（可手动补充以开启邮件直发）", "No email yet — add one to send directly")}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="tv2-inline-link"
+                          onClick={() => {
+                            setEmailInput(active.person.email ?? "");
+                            setEditingEmail(true);
+                          }}
+                        >
+                          {active.person.email ? tr("修改", "Edit") : tr("+ 补充邮箱", "+ Add email")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <a
+                    className="tv2-btn"
+                    style={{ padding: "5px 11px", fontSize: 12 }}
+                    href={profileOpenUrl(active.person)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {tr(`打开 ${active.person.platform} 主页 ↗`, `Open ${active.person.platform} ↗`)}
+                  </a>
+                </div>
+
                 <div className="tv2-panel-meta-box">
                   <small>{tr("匹配证据", "Match evidence")}</small>
                   <p className="tv2-person-evidence" style={{ margin: "4px 0 0" }}>
@@ -181,32 +310,75 @@ export default function ContactsWorkspace({
                 </div>
 
                 <div className="tv2-outreach-thread">
-                  {active.messages.map((m) => (
-                    <div key={m.id} className={`tv2-outreach-msg ${m.sender} ${m.status ?? ""}`}>
-                      <div className="tv2-outreach-msg-head">
-                        <span>
-                          {m.sender === "contact"
-                            ? active.person.name
-                            : m.sender === "me"
-                              ? tr("我（亲自发送）", "You (direct)")
-                              : tr("我的分身", "My Twin")}
-                        </span>
-                        <small>{m.at}</small>
-                      </div>
-                      <p>{m.text}</p>
-                      {m.status === "draft" && (
-                        <div className="tv2-action-row" style={{ marginTop: 6 }}>
-                          <button
-                            type="button"
-                            className="tv2-btn primary"
-                            onClick={() => onApproveDraft(active.id, m.id)}
-                          >
-                            {tr("批准并发送", "Approve & send")}
-                          </button>
+                  {active.messages.map((m) => {
+                    const receipt = deliveryBadge(m);
+                    return (
+                      <div key={m.id} className={`tv2-outreach-msg ${m.sender} ${m.status ?? ""}`}>
+                        <div className="tv2-outreach-msg-head">
+                          <span>
+                            {m.sender === "contact"
+                              ? active.person.name
+                              : m.sender === "me"
+                                ? tr("我（亲自发送）", "You (direct)")
+                                : tr("我的分身", "My Twin")}
+                          </span>
+                          <small>{m.at}</small>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <p>{m.text}</p>
+                        {receipt && (
+                          <span className={`tv2-delivery-badge ${receipt.cls}`}>{receipt.text}</span>
+                        )}
+                        {m.status === "draft" && (
+                          <div className="tv2-action-row" style={{ marginTop: 8 }}>
+                            {active.person.email && (
+                              <button
+                                type="button"
+                                className="tv2-btn primary"
+                                onClick={() => onApproveDraft(active.id, m.id, "email")}
+                              >
+                                {emailStatus?.configured
+                                  ? tr("批准并发送真实邮件", "Approve & send email")
+                                  : tr("批准并发送（需先授权邮箱）", "Approve & send email")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={`tv2-btn${active.person.email ? "" : " primary"}`}
+                              onClick={() => copyAndOpenSocial(m.id, m.text)}
+                            >
+                              {copiedId === m.id
+                                ? tr("✓ 已复制，正在打开主页…", "✓ Copied & opening profile…")
+                                : tr(`复制话术并打开 ${active.person.platform} ↗`, `Copy & open ${active.person.platform} ↗`)}
+                            </button>
+                            <button
+                              type="button"
+                              className="tv2-btn"
+                              onClick={() => onApproveDraft(active.id, m.id, "manual_social")}
+                            >
+                              {tr("标记已发送", "Mark as sent")}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="tv2-composer-delivery-hint">
+                  {canSendRealEmail
+                    ? tr(
+                        `将通过 ${emailStatus?.from_email} 真实发送邮件至 ${active.person.email}（对方回信会自动回到此对话流）`,
+                        `Sends real email via ${emailStatus?.from_email} to ${active.person.email} (replies sync back here)`,
+                      )
+                    : active.person.email
+                      ? tr(
+                          `已填收件邮箱 ${active.person.email}，在「设置 → 邮箱」授权后即可真实发信`,
+                          `Recipient ${active.person.email} saved — connect your mailbox in Settings to send live`,
+                        )
+                      : tr(
+                          `未填邮箱：发送仅记录在本地对话流，或用上方按钮一键复制去 ${active.person.platform} 粘贴发送`,
+                          `No email yet: messages save to log, or use Copy & open ${active.person.platform} above`,
+                        )}
                 </div>
 
                 <form
@@ -214,7 +386,7 @@ export default function ContactsWorkspace({
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!draft.trim()) return;
-                    onSendMessage(active.id, draft.trim());
+                    onSendMessage(active.id, draft.trim(), active.person.email ? "email" : "manual_social");
                     setDraft("");
                   }}
                 >
@@ -228,7 +400,7 @@ export default function ContactsWorkspace({
                     }
                   />
                   <button type="submit" className="tv2-btn primary" disabled={!draft.trim()}>
-                    {tr("发送", "Send")}
+                    {canSendRealEmail ? tr("发邮件", "Send email") : tr("发送", "Send")}
                   </button>
                 </form>
               </div>

@@ -2927,6 +2927,114 @@
   gap: 9px;
 }
 
+/* ── Real Email Outreach & Safe Social Copy-Open Controls ── */
+.tv2-root .tv2-email-channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #a7f3d0;
+  background: rgba(110, 231, 183, 0.12);
+  border: 1px solid rgba(110, 231, 183, 0.34);
+}
+
+.tv2-root .tv2-email-channel-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6ee7b7;
+  box-shadow: 0 0 8px rgba(110, 231, 183, 0.85);
+}
+
+.tv2-root .tv2-outreach-channel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(5, 8, 17, 0.55);
+  border: 1px solid var(--tv2-line);
+}
+
+.tv2-root .tv2-channel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tv2-root .tv2-channel-item small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tv2-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tv2-root .tv2-inline-email-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.tv2-root .tv2-inline-email-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(124, 184, 255, 0.45);
+  background: rgba(10, 15, 28, 0.85);
+  color: var(--tv2-ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.tv2-root .tv2-panel-email-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tv2-line);
+}
+
+.tv2-root .tv2-delivery-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.tv2-root .tv2-delivery-badge.ok {
+  background: rgba(110, 231, 183, 0.12);
+  border: 1px solid rgba(110, 231, 183, 0.32);
+  color: #a7f3d0;
+}
+
+.tv2-root .tv2-delivery-badge.err {
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  color: #fca5a5;
+}
+
+.tv2-root .tv2-composer-delivery-hint {
+  font-size: 11.5px;
+  color: var(--tv2-sub);
+  padding: 2px 2px 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv2-root main.tv2-main::before {
     animation: none;
