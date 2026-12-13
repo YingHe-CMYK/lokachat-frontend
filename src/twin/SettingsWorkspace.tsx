@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import type { ConnectBody, Grants as GrantsBody, Scope } from "../api/twin";
+import type { TwinPushController } from "./useTwinPush";
 import VisitorPreview from "./VisitorPreview";
 import { lang, setLang, tr } from "../i18n";
 
@@ -25,6 +26,7 @@ export default function SettingsWorkspace({
   twinId,
   grants,
   busy,
+  push,
   onConnect,
   onSync,
   onDisconnect,
@@ -34,6 +36,7 @@ export default function SettingsWorkspace({
   twinId: string;
   grants: GrantsBody | null;
   busy: boolean;
+  push: TwinPushController;
   onConnect: (body: ConnectBody) => Promise<void>;
   onSync: (scope: string) => void;
   onDisconnect: (scope: string) => void;
@@ -95,7 +98,7 @@ export default function SettingsWorkspace({
           <div className="tv2-section-head">
             <h2>{tr("数据源授权", "Connected sources")}</h2>
             <p className="t-muted">
-              {tr("只读接入，凭据仅暂存于当前会话进程，不会写入数据库。", "Read-only access. Credentials stay in memory for this session only.")}
+              {tr("凭据已加密持久化到服务端 Postgres，重启不会丢失；随时可一键断开清除。", "Credentials are encrypted in Postgres across restarts and can be disconnected anytime.")}
             </p>
           </div>
 
@@ -201,6 +204,48 @@ export default function SettingsWorkspace({
               )}
               {err && <p className="t-err">{err}</p>}
             </div>
+          )}
+        </section>
+
+        <section className="tv2-card">
+          <div className="t-card-head">
+            <h2>{tr("云端主动交互与推送", "Proactive Push & Offline Alerts")}</h2>
+            <span className={`tv2-channel-dot${push.wsState === "connected" ? " on" : ""}`}>
+              {push.wsState === "connected"
+                ? tr("云端实时通道已连接", "WebSocket live")
+                : push.wsState === "connecting"
+                  ? tr("正在连接…", "Connecting…")
+                  : tr("通道离线", "Offline")}
+            </span>
+          </div>
+          <p className="t-muted" style={{ marginBottom: 10 }}>
+            {tr(
+              "当定时找人发现新候选人、联系人回信、邮箱/GitHub 出现关键更新或生态应用触发事件时，云端分身会主动通过实时弹窗或浏览器离线通知找你。",
+              "Your cloud Twin proactively reaches out via live toast or browser offline push when scheduled searches find matches, contacts reply, or external events trigger.",
+            )}
+          </p>
+          <div className="tv2-action-row" style={{ borderTop: 0, paddingTop: 0 }}>
+            <button
+              type="button"
+              className={`tv2-btn${push.subscribed ? "" : " primary"}`}
+              disabled={push.busy || push.pushPermission === "unsupported"}
+              onClick={() => void push.enableOfflinePush()}
+            >
+              {push.subscribed
+                ? tr("✓ 已开启离线通知（重新订阅）", "✓ Offline push active (Resubscribe)")
+                : tr("开启浏览器离线通知", "Enable offline push")}
+            </button>
+            <button
+              type="button"
+              className="tv2-btn"
+              disabled={push.busy}
+              onClick={() => void push.sendTestPush()}
+            >
+              {tr("发送测试主动推送", "Send test proactive push")}
+            </button>
+          </div>
+          {push.notice && (
+            <p className="t-muted" style={{ marginTop: 8, color: "#a7f3d0" }}>{push.notice}</p>
           )}
         </section>
 

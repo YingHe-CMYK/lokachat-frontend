@@ -1168,6 +1168,7 @@ export default function TwinScreen() {
               twinId={twinId}
               grants={grants}
               busy={busy}
+              push={push}
               onConnect={connect}
               onSync={syncSource}
               onDisconnect={disconnect}
