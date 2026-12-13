@@ -181,8 +181,12 @@ export default function TwinScreen() {
     return p === "memory" || p === "contacts" || p === "settings" ? p : "chat";
   });
   const [recallFocus, setRecallFocus] = useState<string[] | null>(null);
-  const [contacts, setContacts] = useState<ContactRecord[]>(INITIAL_CONTACTS);
-  const [activeContactId, setActiveContactId] = useState<string | null>(INITIAL_CONTACTS[0]?.id ?? null);
+  const [contacts, setContacts] = useState<ContactRecord[]>(() =>
+    new URLSearchParams(location.search).get("demo") === "1" ? INITIAL_CONTACTS : [],
+  );
+  const [activeContactId, setActiveContactId] = useState<string | null>(() =>
+    new URLSearchParams(location.search).get("demo") === "1" ? INITIAL_CONTACTS[0]?.id ?? null : null,
+  );
   const [rankingPref, setRankingPref] = useState<RankingPref>("fit");
   const [draftPlan, setDraftPlan] = useState<PeoplePlan | null>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
@@ -544,9 +548,9 @@ export default function TwinScreen() {
       peopleApi.outreachChannels().catch(() => null),
     ]).then(([savedContacts, savedSearches, savedSchedules, channelsRes]) => {
       if (!active) return;
-      if (savedContacts && savedContacts.length > 0) {
+      if (savedContacts) {
         setContacts(savedContacts);
-        setActiveContactId((cur) => cur ?? savedContacts[0].id);
+        setActiveContactId((cur) => cur ?? savedContacts[0]?.id ?? null);
       }
       if (savedSearches) {
         if (savedSearches.ranking_pref && savedSearches.ranking_pref !== "auto") {

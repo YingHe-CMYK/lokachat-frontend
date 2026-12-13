@@ -259,7 +259,19 @@ export default function ContactsWorkspace({
         <div className="tv2-contacts-grid">
           <aside className="tv2-card tv2-contacts-list-card">
             {filtered.length === 0 ? (
-              <p className="t-muted">{tr("当前筛选下暂无联系人。", "No contacts match this filter.")}</p>
+              <div style={{ padding: "14px 6px", display: "flex", flexDirection: "column", gap: 8 }}>
+                <strong style={{ fontSize: 13.5, color: "var(--tv2-ink)" }}>
+                  {contacts.length === 0
+                    ? tr("还没有真实联系人", "No contacts yet")
+                    : tr("当前筛选下暂无联系人", "No contacts match this filter")}
+                </strong>
+                <p className="t-muted" style={{ margin: 0, fontSize: 12.5 }}>
+                  {tr(
+                    "去「我的分身」搜索投资人/合作伙伴，对真实候选人点击「+ 加入联系人并草拟外联」后就会出现在这里。",
+                    "Search for people in My Twin and click '+ Add & draft outreach' on any real candidate to track them here.",
+                  )}
+                </p>
+              </div>
             ) : (
               <div className="tv2-contacts-list">
                 {filtered.map((c) => {
