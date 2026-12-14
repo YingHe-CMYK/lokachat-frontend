@@ -140,90 +140,13 @@ export default function ContactsWorkspace({
       <div className="tv2-contacts-wrap">
         <div className="tv2-page-head">
           <div>
-            <h1>{tr("联系人与外联", "Contacts")}</h1>
+            <h1>{tr("联系人", "Contacts")}</h1>
             <p className="tv2-page-sub">
               {tr(
-                "支持 Email 真实收发、LinkedIn (Unipile) 与 X (官方 OAuth DM) 自动代发与回信闭环",
-                "Real Email send & reply plus automated LinkedIn (Unipile) & X (Official OAuth DM) outreach",
+                "查看分身帮你触达的联系人、外联草稿与回信，随时一键接管",
+                "Review everyone your Twin reached out to, approve drafts, or take over anytime",
               )}
             </p>
-          </div>
-          <button type="button" className="tv2-btn primary" onClick={onOpenPeopleLists}>
-            {tr("+ 浏览精选名单找人", "+ Browse people lists")}
-          </button>
-        </div>
-
-        <div className="tv2-channels-strip">
-          <div className="tv2-channel-card">
-            <div className="tv2-channel-card-top">
-              <strong>Email</strong>
-              <span className={`tv2-channel-dot${emailStatus?.configured ? " on" : ""}`}>
-                {emailStatus?.configured ? tr("已就绪", "Ready") : tr("未连接", "Off")}
-              </span>
-            </div>
-            <small>
-              {emailStatus?.configured
-                ? emailStatus.from_email
-                : tr("复用设置里的邮箱授权自动发信与收回信", "Reuse mailbox in Settings for real send & reply")}
-            </small>
-            <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onOpenSettings}>
-              {emailStatus?.configured ? tr("管理邮箱", "Manage") : tr("去授权邮箱 →", "Connect Email →")}
-            </button>
-          </div>
-
-          <div className="tv2-channel-card">
-            <div className="tv2-channel-card-top">
-              <strong>LinkedIn · Unipile</strong>
-              <span className={`tv2-channel-dot${linkedinConnected ? " on" : ""}`}>
-                {linkedinConnected ? tr("自动代发已连", "Auto DM") : tr("未授权", "Not connected")}
-              </span>
-            </div>
-            <small>
-              {linkedinConnected
-                ? channels?.linkedin.display_name || tr("分身可直接代发私信并接收回复", "Twin sends & receives LinkedIn DMs")
-                : tr("接入 Unipile 后支持分身直接代发 LinkedIn 私信", "Connect via Unipile for automated LinkedIn DMs")}
-            </small>
-            <div style={{ display: "flex", gap: 6 }}>
-              {linkedinConnected ? (
-                <button type="button" className="tv2-btn danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onDisconnectLinkedIn}>
-                  {tr("断开", "Disconnect")}
-                </button>
-              ) : (
-                <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onConnectLinkedIn}>
-                  {tr("授权 LinkedIn", "Connect LinkedIn")}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="tv2-channel-card">
-            <div className="tv2-channel-card-top">
-              <strong>X · Official OAuth DM</strong>
-              <span className={`tv2-channel-dot${xConnected ? " on" : ""}`}>
-                {xConnected ? `@${channels?.x.username || "connected"}` : tr("未授权", "Not connected")}
-              </span>
-            </div>
-            <small>
-              {xConnected
-                ? tr("已通过官方 OAuth 授权，可直接发/收私信", "Official OAuth connected for X DMs & replies")
-                : tr("通过 X 官方 OAuth 授权后分身可直接发私信", "Connect Official X OAuth for automated X DMs")}
-            </small>
-            <div style={{ display: "flex", gap: 6 }}>
-              {xConnected ? (
-                <>
-                  <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onSyncXReplies}>
-                    {tr("同步回信", "Sync replies")}
-                  </button>
-                  <button type="button" className="tv2-btn danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onDisconnectX}>
-                    {tr("断开", "Disconnect")}
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="tv2-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={onConnectX}>
-                  {tr("授权 X 账号", "Connect X")}
-                </button>
-              )}
-            </div>
           </div>
         </div>
 

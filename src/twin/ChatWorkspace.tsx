@@ -317,31 +317,6 @@ export default function ChatWorkspace({
             </svg>
             <span>{inCall ? tr("结束通话", "Hang up") : tr("语音通话", "Voice call")}</span>
           </button>
-          <button
-            type="button"
-            className="tv2-tool-btn"
-            onClick={onOpenCloudBrowser}
-            title={tr("打开分身的云端浏览器（支持接管登录 X / LinkedIn）", "Open Twin's Cloud Browser (takeover login for X / LinkedIn)")}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="2.5" y="4" width="19" height="14" rx="2.5" />
-              <path d="M8 21h8M12 18v3" />
-            </svg>
-            <span>{tr("云端浏览器", "Cloud Browser")}</span>
-          </button>
-          <button
-            type="button"
-            className={`tv2-tool-btn${panelOpen ? " on" : ""}`}
-            onClick={onTogglePanel}
-            title={panelOpen ? tr("收起右侧找人面板", "Collapse people panel") : tr("打开右侧找人/名单面板", "Open people & lists panel")}
-            aria-label={tr("右侧面板", "People panel")}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-              <rect x="3.5" y="5" width="17" height="14" rx="2" />
-              <path d="M14.5 5v14" />
-            </svg>
-            <span>{tr("找人面板", "People")}</span>
-          </button>
         </div>
       </div>
 
@@ -500,16 +475,6 @@ export default function ChatWorkspace({
           </React.Fragment>
         ))}
 
-        {!activeApp && showAuthNudge && (!mailConnected || !gitConnected) && (
-          <div className="tv2-msg">
-            <ProactiveAuthCard
-              mailConnected={mailConnected}
-              gitConnected={gitConnected}
-              onOpenConnect={onQuickConnect}
-              onDismiss={onDismissAuthNudge}
-            />
-          </div>
-        )}
         {latestSearch && (
           <div className="tv2-msg">
             <div className="tv2-search-summary-card">
@@ -602,46 +567,6 @@ export default function ChatWorkspace({
             </svg>
           </button>
         </form>
-
-        {!activeApp && (
-          <div className="tv2-people-bar" role="group" aria-label={tr("快捷找人入口", "Find people shortcuts")}>
-            <button
-              type="button"
-              className="tv2-starter-pill"
-              onClick={() => quickSearch("investors", "帮我找关注 AI 订阅制与早期增长融资的投资人", "Find seed investors backing AI subscription & growth rounds")}
-            >
-              {tr("找投资人", "Investors")}
-            </button>
-            <button
-              type="button"
-              className="tv2-starter-pill"
-              onClick={() => quickSearch("projects", "帮我找在做语音 AI 或算力工具的项目团队", "Find project teams building voice AI or GPU tools")}
-            >
-              {tr("找项目方", "Project teams")}
-            </button>
-            <button
-              type="button"
-              className="tv2-starter-pill"
-              onClick={() => quickSearch("partners", "帮我找有 ML 基础设施或产品冷启动经验的合作伙伴", "Find partners with ML infra or 0-to-1 product experience")}
-            >
-              {tr("找合作伙伴", "Partners")}
-            </button>
-            <button
-              type="button"
-              className="tv2-starter-pill"
-              onClick={() => quickSearch("users", "帮我找愿意体验 AI 分身并给反馈的早期内测用户", "Find early beta users willing to test an AI Twin workflow")}
-            >
-              {tr("找试用用户", "Users")}
-            </button>
-            <button
-              type="button"
-              className="tv2-starter-pill accent"
-              onClick={onOpenPeopleLists}
-            >
-              {tr("精选名单 ▾", "People lists ▾")}
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );
