@@ -9,7 +9,7 @@ import type { LiveSearchResult } from "./peopleApi";
 import { appDisplayName, type EcoApp } from "./ecoApps";
 import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
-import { isAutonomousAgentIntent, type AgentInlineAction, type AgentRunResult } from "./agentApi";
+import { type AgentInlineAction, type AgentRunResult } from "./agentApi";
 import type { ProactiveFollowup } from "./proactiveApi";
 import { tr } from "../i18n";
 
@@ -63,7 +63,7 @@ export default function ChatWorkspace({
   onDismissAuthNudge: () => void;
   onQuickConnect: (scope: QuickConnectScope) => void;
   onExitApp: () => void;
-  onRunAgent: (prompt: string) => void;
+  onRunAgent: (prompt: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenCloudBrowser: () => void;
   onInlineAction: (action: AgentInlineAction) => Promise<void>;
   onAttachFiles: (files: { name: string; text: string }[]) => Promise<void>;
@@ -108,7 +108,7 @@ export default function ChatWorkspace({
   const inCallRef = useRef(false);
 
   const sendWithVoiceSync = (text: string) => {
-    onSay(text, {
+    onRunAgent(text, {
       onReplyReady: (reply) => {
         if (inCallRef.current && canSpeakRef.current && reply.trim() && playRef.current) {
           spokenReplyRef.current = reply.trim();
@@ -235,7 +235,7 @@ export default function ChatWorkspace({
   useEffect(() => {
     const el = streamRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [thread.messages.length, live?.reply]);
+  }, [thread.messages.length, live?.reply, agentRuns]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -265,14 +265,6 @@ export default function ChatWorkspace({
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    if (isAutonomousAgentIntent(text)) {
-      onRunAgent(text);
-      return;
-    }
-    const peopleKind = detectPeopleIntent(text);
-    if (peopleKind) {
-      onPeopleSearch(text, peopleKind);
-    }
     sendWithVoiceSync(text);
   };
 
@@ -528,68 +520,81 @@ export default function ChatWorkspace({
             </div>
           </>
         )}
-        {agentRuns.map((run) => (
-          <React.Fragment key={run.id}>
-            <div className="tv2-msg mine">
-              <div className="tv2-bubble">{run.prompt}</div>
-            </div>
-            <div className="tv2-msg">
-              <div className="tv2-agent-trace-card">
-                <div className="tv2-agent-trace-head">
-                  <span className="tv2-proactive-auth-badge">
-                    <i />
-                    {run.running
-                      ? tr("分身正在自主执行任务…", "Twin executing tools…")
-                      : tr(`已完成 ${run.steps.length} 步自主执行`, `Completed ${run.steps.length} agent steps`)}
-                  </span>
-                  <button type="button" className="tv2-inline-link" onClick={onOpenCloudBrowser}>
-                    {tr("查看工作台 →", "Live view →")}
-                  </button>
-                </div>
-                <div className="tv2-agent-step-list">
-                  {run.steps.map((st) => (
-                    <div key={st.id} className={`tv2-agent-step ${st.status}`}>
-                      <span className="tv2-agent-step-icon">
-                        {st.status === "done" ? "✓" : st.status === "needs_takeover" ? "✋" : "◌"}
-                      </span>
-                      <span>{st.title}</span>
-                    </div>
-                  ))}
-                </div>
-                {run.answer && <div className="tv2-agent-answer">{run.answer}</div>}
-                {run.actions && run.actions.length > 0 && (
-                  <div className="tv2-filter-row" style={{ marginTop: 10 }}>
-                    {run.actions.map((act, idx) => {
-                      const actKey = `${run.id}_${idx}`;
-                      const label = act.labelZh || act.labelEn
-                        ? tr(act.labelZh || act.labelEn || "", act.labelEn || act.labelZh || "")
-                        : act.label || "";
-                      return (
-                        <button
-                          key={actKey}
-                          type="button"
-                          className={`tv2-btn${act.type === "oauth" ? " primary" : ""}`}
-                          style={{ padding: "6px 13px", fontSize: 12.5 }}
-                          disabled={actionBusyKey === actKey}
-                          onClick={async () => {
-                            setActionBusyKey(actKey);
-                            try {
-                              await onInlineAction(act);
-                            } finally {
-                              setActionBusyKey(null);
-                            }
-                          }}
-                        >
-                          {actionBusyKey === actKey ? tr("正在打开…", "Opening…") : label}
-                        </button>
-                      );
-                    })}
+        {agentRuns.map((run) => {
+          const showTrace = run.running || run.steps.length > 0;
+          return (
+            <React.Fragment key={run.id}>
+              <div className="tv2-msg mine">
+                <div className="tv2-bubble">{run.prompt}</div>
+              </div>
+              <div className="tv2-msg">
+                {showTrace || (run.actions && run.actions.length > 0) ? (
+                  <div className="tv2-agent-trace-card">
+                    {showTrace && (
+                      <div className="tv2-agent-trace-head">
+                        <span className="tv2-proactive-auth-badge">
+                          <i />
+                          {run.running
+                            ? tr("分身正在思考与执行…", "Twin thinking…")
+                            : tr(`已调用 ${run.steps.length} 个工具`, `Used ${run.steps.length} tool(s)`)}
+                        </span>
+                        {run.steps.some((s) => s.tool === "browser_inspect_and_act") && (
+                          <button type="button" className="tv2-inline-link" onClick={onOpenCloudBrowser}>
+                            {tr("查看浏览器 →", "Live view →")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {run.steps.length > 0 && (
+                      <div className="tv2-agent-step-list">
+                        {run.steps.map((st) => (
+                          <div key={st.id} className={`tv2-agent-step ${st.status}`}>
+                            <span className="tv2-agent-step-icon">
+                              {st.status === "done" ? "✓" : st.status === "needs_takeover" ? "✋" : "◌"}
+                            </span>
+                            <span>{st.title}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {run.answer && <div className="tv2-agent-answer">{run.answer}</div>}
+                    {run.actions && run.actions.length > 0 && (
+                      <div className="tv2-filter-row" style={{ marginTop: 10 }}>
+                        {run.actions.map((act, idx) => {
+                          const actKey = `${run.id}_${idx}`;
+                          const label = act.labelZh || act.labelEn
+                            ? tr(act.labelZh || act.labelEn || "", act.labelEn || act.labelZh || "")
+                            : act.label || "";
+                          return (
+                            <button
+                              key={actKey}
+                              type="button"
+                              className={`tv2-btn${act.type === "oauth" ? " primary" : ""}`}
+                              style={{ padding: "6px 13px", fontSize: 12.5 }}
+                              disabled={actionBusyKey === actKey}
+                              onClick={async () => {
+                                setActionBusyKey(actKey);
+                                try {
+                                  await onInlineAction(act);
+                                } finally {
+                                  setActionBusyKey(null);
+                                }
+                              }}
+                            >
+                              {actionBusyKey === actKey ? tr("正在打开…", "Opening…") : label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
+                ) : (
+                  <div className="tv2-bubble">{run.answer || tr("…", "…")}</div>
                 )}
               </div>
-            </div>
-          </React.Fragment>
-        ))}
+            </React.Fragment>
+          );
+        })}
 
         {latestSearch && (
           <div className="tv2-msg">

@@ -1089,7 +1089,10 @@ export default function TwinScreen() {
     }
   };
 
-  const handleRunAgent = async (prompt: string) => {
+  const handleRunAgent = async (
+    prompt: string,
+    opts?: { onReplyReady?: (reply: string) => void },
+  ) => {
     const runId = `run_${Date.now()}`;
     setAgentRuns((prev) => [...prev, { id: runId, prompt, steps: [], answer: "", running: true }]);
     setMode("think");
@@ -1123,6 +1126,7 @@ export default function TwinScreen() {
           setAgentRuns((prev) =>
             prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
           );
+          opts?.onReplyReady?.(text);
           void refreshProactive();
           if ((!actions || actions.length === 0) && twinId) {
             client
@@ -1291,7 +1295,7 @@ export default function TwinScreen() {
                 onDismissAuthNudge={() => setAuthNudgeDismissed(true)}
                 onQuickConnect={(sc) => void handleQuickConnectTrigger(sc)}
                 onExitApp={() => setActiveAppId(null)}
-                onRunAgent={(p) => void handleRunAgent(p)}
+                onRunAgent={(p, opts) => void handleRunAgent(p, opts)}
                 onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
                 onInlineAction={async (act) => {
                   if (act.type === "oauth" && act.scope && agentApi) {
