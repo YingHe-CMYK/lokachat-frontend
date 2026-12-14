@@ -78,6 +78,7 @@ export default function PeoplePanel({
   onApproveDraft,
   onSendMessage,
   onQuickConnectEmail,
+  onOpenInCloudBrowser,
   browserSession,
   browserBusy,
   onBrowserNavigate,
@@ -113,6 +114,7 @@ export default function PeoplePanel({
   onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
   onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
   onQuickConnectEmail?: () => void;
+  onOpenInCloudBrowser?: (url: string, draftText?: string) => void;
   browserSession?: CloudBrowserSession | null;
   browserBusy?: boolean;
   onBrowserNavigate?: (url: string) => void;
@@ -804,12 +806,17 @@ export default function PeoplePanel({
                           navigator.clipboard?.writeText(m.text).catch(() => undefined);
                           setCopiedId(m.id);
                           setTimeout(() => setCopiedId((cur) => (cur === m.id ? null : cur)), 2400);
-                          window.open(profileOpenUrl(activeContact.person), "_blank", "noopener,noreferrer");
+                          const targetUrl = profileOpenUrl(activeContact.person);
+                          if (onOpenInCloudBrowser) {
+                            onOpenInCloudBrowser(targetUrl, m.text);
+                          } else {
+                            window.open(targetUrl, "_blank", "noopener,noreferrer");
+                          }
                         }}
                       >
                         {copiedId === m.id
-                          ? tr("✓ 已复制并打开", "✓ Copied")
-                          : tr(`复制并去 ${activeContact.person.platform} ↗`, `Copy & open ${activeContact.person.platform} ↗`)}
+                          ? tr("✓ 已复制并打开内置浏览器", "✓ Copied & opening browser")
+                          : tr(`在内置浏览器私信 (${activeContact.person.platform})`, `DM in Cloud Browser (${activeContact.person.platform})`)}
                       </button>
                       <button
                         type="button"

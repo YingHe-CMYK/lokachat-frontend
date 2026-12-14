@@ -1386,6 +1386,7 @@ export default function TwinScreen() {
                   onApproveDraft={handleApproveDraft}
                   onSendMessage={handleSendContactMessage}
                   onQuickConnectEmail={() => void handleQuickConnectTrigger("mail")}
+                  onOpenInCloudBrowser={(url) => void handleOpenCloudBrowser(url)}
                   browserSession={browserSession}
                   browserBusy={browserBusy}
                   onBrowserNavigate={(u) => void handleBrowserAction("navigate", u)}
@@ -1431,6 +1432,32 @@ export default function TwinScreen() {
               onSendMessage={handleSendContactMessage}
               onOpenPeopleLists={handleOpenPeopleLists}
               onOpenSettings={() => setQuickConnectScope("mail")}
+              onOpenInCloudBrowser={(url) => void handleOpenCloudBrowser(url)}
+              onQuickAddContact={(name, handleOrEmail) => {
+                const isEmail = handleOrEmail.includes("@") && !handleOrEmail.startsWith("http");
+                const isX = /x\.com|twitter\.com/i.test(handleOrEmail);
+                const platform: "LinkedIn" | "X" | "GitHub" = isX ? "X" : "LinkedIn";
+                handleAddContact(
+                  {
+                    id: `direct_${Date.now()}`,
+                    name,
+                    org: "",
+                    roleZh: "直接外联联系人",
+                    roleEn: "Direct outreach contact",
+                    kind: "partners",
+                    platform,
+                    location: "",
+                    tags: [],
+                    evidenceZh: "",
+                    evidenceEn: "",
+                    verifyZh: "",
+                    verifyEn: "",
+                    email: isEmail ? handleOrEmail : undefined,
+                    source_url: !isEmail && handleOrEmail ? handleOrEmail : undefined,
+                  },
+                  tr("直接外联沟通", "Direct outreach"),
+                );
+              }}
             />
           )}
           {section === "settings" && (
