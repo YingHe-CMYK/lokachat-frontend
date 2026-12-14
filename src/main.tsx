@@ -444,7 +444,13 @@ function Bootstrap() {
 createRoot(document.getElementById("root")!).render(
   <LangRoot>
     {() =>
-      ["/twin", "/twin/profile"].includes(location.pathname) ? <TwinEntry /> : new URLSearchParams(location.search).has("identity") ? <ExperienceIdentity /> : location.pathname === "/design" ? <div className="h5-phone"><Workspace /></div> : <Bootstrap />
+      new URLSearchParams(location.search).has("identity")
+        ? <ExperienceIdentity />
+        : location.pathname === "/design"
+          ? <div className="h5-phone"><Workspace /></div>
+          : ["/", "/twin", "/twin/profile"].includes(location.pathname)
+            ? <TwinEntry />
+            : <Bootstrap />
     }
   </LangRoot>,
 );

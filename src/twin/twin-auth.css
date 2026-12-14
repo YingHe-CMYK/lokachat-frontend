@@ -1,0 +1,384 @@
+/* Loka Twin Auth Gate — Sapphire & Pearl Dark Glass (isolated from global src/style.css) */
+
+.tv2-auth-shell {
+  --auth-bg: #05070e;
+  --auth-card: rgba(13, 18, 32, 0.82);
+  --auth-input: rgba(8, 12, 23, 0.88);
+  --auth-ink: #f1f5fd;
+  --auth-sub: #94a3bd;
+  --auth-muted: #647490;
+  --auth-line: rgba(148, 178, 232, 0.14);
+  --auth-line-strong: rgba(148, 178, 232, 0.28);
+  --auth-accent: #7cb8ff;
+
+  color-scheme: dark;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(640px 420px at 50% 18%, rgba(88, 140, 255, 0.14), transparent 70%),
+    radial-gradient(520px 360px at 80% 82%, rgba(139, 124, 246, 0.08), transparent 72%),
+    var(--auth-bg);
+  color: var(--auth-ink);
+  font: 14.5px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-y: auto;
+}
+
+.tv2-auth-shell *,
+.tv2-auth-shell *::before,
+.tv2-auth-shell *::after {
+  box-sizing: border-box;
+}
+
+/* Neutralize inherited global bare-element styles from src/style.css */
+.tv2-auth-shell :where(h1, h2, p, form, label, button, input, header, footer, main, span, a) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  box-shadow: none;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Top navigation bar */
+.tv2-auth-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 28px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.tv2-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.tv2-auth-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, rgba(124, 184, 255, 0.22), rgba(124, 184, 255, 0.06));
+  border: 1px solid rgba(124, 184, 255, 0.28);
+  box-shadow: 0 4px 16px rgba(56, 114, 255, 0.18);
+}
+
+.tv2-auth-brand-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tv2-auth-brand-text strong {
+  font-size: 16px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  color: var(--auth-ink);
+}
+
+.tv2-auth-brand-text span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--auth-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Fix LangSwitch inside topbar */
+.tv2-auth-topbar .lang-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--auth-line);
+  background: rgba(18, 25, 44, 0.72);
+  color: var(--auth-sub);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.tv2-auth-topbar .lang-switch:hover {
+  border-color: var(--auth-line-strong);
+  color: var(--auth-ink);
+  background: rgba(28, 38, 64, 0.85);
+}
+
+/* Centered stage */
+.tv2-auth-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 16px 20px 48px;
+}
+
+.tv2-auth-card {
+  width: 100%;
+  max-width: 424px;
+  padding: 36px 32px 30px;
+  border-radius: 22px;
+  background: var(--auth-card);
+  border: 1px solid var(--auth-line);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: grid;
+  gap: 22px;
+}
+
+.tv2-auth-head {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.tv2-auth-head h1 {
+  font-size: 25px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.028em;
+  color: var(--auth-ink);
+}
+
+.tv2-auth-head p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--auth-sub);
+}
+
+/* OAuth button */
+.tv2-auth-oauth {
+  width: 100%;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--auth-line-strong);
+  background: rgba(24, 32, 54, 0.72);
+  color: var(--auth-ink);
+  font-size: 14.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.tv2-auth-oauth:hover:not(:disabled) {
+  background: rgba(34, 46, 76, 0.9);
+  border-color: rgba(148, 178, 232, 0.42);
+}
+
+.tv2-auth-oauth:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.tv2-auth-oauth:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Divider */
+.tv2-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--auth-muted);
+  font-size: 12px;
+}
+
+.tv2-auth-divider::before,
+.tv2-auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--auth-line);
+}
+
+/* Form */
+.tv2-auth-form {
+  display: grid;
+  gap: 16px;
+}
+
+.tv2-auth-field {
+  display: grid;
+  gap: 7px;
+}
+
+.tv2-auth-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--auth-sub);
+  font-weight: 500;
+}
+
+.tv2-auth-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--auth-line);
+  background: var(--auth-input);
+  color: var(--auth-ink);
+  font-size: 14.5px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tv2-auth-input::placeholder {
+  color: var(--auth-muted);
+}
+
+.tv2-auth-input:focus {
+  outline: none;
+  border-color: rgba(124, 184, 255, 0.65);
+  box-shadow: 0 0 0 3px rgba(124, 184, 255, 0.16);
+}
+
+.tv2-auth-input.is-code {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.36em;
+  font-variant-numeric: tabular-nums;
+  padding-left: 20px;
+}
+
+/* Pearl-white primary button */
+.tv2-auth-primary {
+  width: 100%;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: #f2f6ff;
+  color: #070b14;
+  font-size: 14.5px;
+  font-weight: 620;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+  box-shadow: 0 6px 20px rgba(242, 246, 255, 0.12);
+}
+
+.tv2-auth-primary:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(242, 246, 255, 0.2);
+}
+
+.tv2-auth-primary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.tv2-auth-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Secondary inline links */
+.tv2-auth-subactions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.tv2-auth-link {
+  color: var(--auth-accent);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.tv2-auth-link:hover:not(:disabled) {
+  opacity: 0.82;
+  text-decoration: underline;
+}
+
+.tv2-auth-link:disabled {
+  color: var(--auth-muted);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* Alert & status */
+.tv2-auth-alert {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(244, 102, 114, 0.12);
+  border: 1px solid rgba(244, 102, 114, 0.28);
+  color: #fda4af;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tv2-auth-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 0;
+  text-align: center;
+  color: var(--auth-sub);
+  font-size: 14px;
+}
+
+.tv2-auth-spinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2.5px solid rgba(124, 184, 255, 0.18);
+  border-top-color: var(--auth-accent);
+  animation: tv2-auth-spin 0.8s linear infinite;
+}
+
+@keyframes tv2-auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tv2-auth-foot {
+  padding-top: 14px;
+  border-top: 1px solid var(--auth-line);
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--auth-muted);
+}
+
+@media (max-width: 520px) {
+  .tv2-auth-topbar {
+    padding: 16px 18px;
+  }
+  .tv2-auth-card {
+    padding: 28px 22px 24px;
+    border-radius: 18px;
+  }
+}

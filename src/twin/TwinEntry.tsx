@@ -1,30 +1,100 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { PrivyProvider, useLoginWithEmail, usePrivy } from "@privy-io/react-auth";
+import {
+  PrivyProvider,
+  useLoginWithEmail,
+  useLoginWithOAuth,
+  usePrivy,
+} from "@privy-io/react-auth";
 import { twinClient } from "../api/twin";
 import { LangSwitch, tr } from "../i18n";
 import TwinScreen from "./TwinScreen";
 import { TwinSessionProvider } from "./TwinSession";
 import "./twin-profile.css";
+import "./twin-auth.css";
 
-type AuthConfig = { mode: "demo" } | { mode: "privy"; app_id: string; client_id?: string };
+type AuthConfig =
+  | { mode: "demo" }
+  | { mode: "privy"; app_id: string; client_id?: string };
+
 const demo = { client: twinClient({ getToken: async () => "via-proxy" }), subject: null };
 
+function LokaMark() {
+  return (
+    <span className="tv2-auth-mark" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+        <path
+          d="M7 5v11a3 3 0 0 0 3 3h8"
+          stroke="#eef3fc"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+        <circle cx="16.5" cy="8.5" r="3.2" fill="#7cb8ff" />
+      </svg>
+    </span>
+  );
+}
+
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.04 3.04l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.41-.19-2.02H12Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 22c2.7 0 4.96-.9 6.62-2.44l-3.3-2.56c-.91.61-2.07.98-3.32.98-2.56 0-4.73-1.73-5.5-4.05H3.1v2.64A10 10 0 0 0 12 22Z"
+      />
+      <path
+        fill="#4A90E2"
+        d="M6.5 13.93A5.99 5.99 0 0 1 6.18 12c0-.67.12-1.32.32-1.93V7.43H3.1A10 10 0 0 0 2 12c0 1.61.39 3.14 1.1 4.57l3.4-2.64Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12 6.02c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.01 14.7 2 12 2A10 10 0 0 0 3.1 7.43l3.4 2.64C7.27 7.75 9.44 6.02 12 6.02Z"
+      />
+    </svg>
+  );
+}
+
 function Gate({ children }: { children: React.ReactNode }) {
-  return <div className="twin-root">
-    <main className="twin-gate">
-      <header><strong>Loka</strong><LangSwitch /></header>
-      {children}
-    </main>
-  </div>;
+  return (
+    <div className="tv2-auth-shell">
+      <header className="tv2-auth-topbar">
+        <a className="tv2-auth-brand" href="/twin">
+          <LokaMark />
+          <span className="tv2-auth-brand-text">
+            <strong>Loka</strong>
+            <span>Twin</span>
+          </span>
+        </a>
+        <LangSwitch />
+      </header>
+      <main className="tv2-auth-stage">
+        <section className="tv2-auth-card">{children}</section>
+      </main>
+    </div>
+  );
 }
 
 function EmailLogin({ ready }: { ready: boolean }) {
   const { sendCode, loginWithCode } = useLoginWithEmail();
+  const { initOAuth } = useLoginWithOAuth();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"send" | "verify" | null>(null);
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [failed, setFailed] = useState<"send" | "verify" | "google" | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const request = async (action: "send" | "verify") => {
     setBusy(true);
@@ -34,6 +104,7 @@ function EmailLogin({ ready }: { ready: boolean }) {
         await sendCode({ email: email.trim() });
         setSent(true);
         setCode("");
+        setCooldown(60);
       } else {
         await loginWithCode({ code: code.trim() });
       }
@@ -44,35 +115,159 @@ function EmailLogin({ ready }: { ready: boolean }) {
     }
   };
 
-  return <Gate>
-    <h1>{tr("登录我的分身", "Sign in to my twin")}</h1>
-    <p>{sent ? tr(`验证码已发往 ${email.trim()}。`, `A verification code was sent to ${email.trim()}.`)
-      : tr("输入邮箱，验证后可打开自己的分身。", "Enter your email to verify access to your own twin.")}</p>
-    <form onSubmit={(event) => { event.preventDefault(); void request(sent ? "verify" : "send"); }}>
-      {sent
-        ? <label>{tr("邮箱验证码", "Email verification code")}
-          <input required key="code" type="text" inputMode="numeric" autoComplete="one-time-code"
-            value={code} onChange={(event) => setCode(event.target.value)} />
-        </label>
-        : <label>{tr("邮箱", "Email")}
-          <input required key="email" type="email" autoComplete="email" value={email}
-            onChange={(event) => setEmail(event.target.value)} />
-        </label>}
-      {failed && <p role="alert">{failed === "send"
-        ? tr("暂时发不出验证码，请检查邮箱后重试。", "Could not send a code. Check your email address and try again.")
-        : tr("验证失败，请检查验证码或重新发送。", "Verification failed. Check the code or request a new one.")}</p>}
-      <button className="primary" disabled={!ready || busy}>{busy ? tr("请稍等…", "Please wait…")
-        : sent ? tr("验证并登录", "Verify and sign in") : tr("发送验证码", "Send verification code")}</button>
-      {sent && <div className="twin-gate-actions">
-        <button type="button" disabled={busy} onClick={() => { setSent(false); setFailed(null); }}>
-          {tr("换邮箱", "Change email")}
+  const handleGoogle = async () => {
+    setOauthBusy(true);
+    setFailed(null);
+    try {
+      await initOAuth({ provider: "google" });
+    } catch {
+      setFailed("google");
+    } finally {
+      setOauthBusy(false);
+    }
+  };
+
+  const errorText =
+    failed === "send"
+      ? tr("暂时发不出验证码，请检查邮箱地址后重试。", "Could not send a code. Check your email address and try again.")
+      : failed === "verify"
+        ? tr("验证码不正确或已过期，请检查后重试。", "Invalid or expired code. Please check and try again.")
+        : failed === "google"
+          ? tr("Google 一键登录暂未在后台启用，请先使用下方邮箱验证码登录。", "Google sign-in is not enabled yet. Please use email verification below.")
+          : null;
+
+  return (
+    <Gate>
+      <div className="tv2-auth-head">
+        <h1>
+          {sent
+            ? tr("输入邮箱验证码", "Check your inbox")
+            : tr("登录或创建你的分身", "Sign in to Loka Twin")}
+        </h1>
+        <p>
+          {sent
+            ? tr(`我们已向 ${email.trim()} 发送了 6 位验证码。`, `We sent a 6-digit verification code to ${email.trim()}.`)
+            : tr("使用 Google 或邮箱验证码即可进入，首次登录将自动为你创建分身。", "Continue with Google or email. First-time sign-in creates your twin automatically.")}
+        </p>
+      </div>
+
+      {!sent && (
+        <>
+          <button
+            type="button"
+            className="tv2-auth-oauth"
+            disabled={!ready || busy || oauthBusy}
+            onClick={() => void handleGoogle()}
+          >
+            <GoogleIcon />
+            <span>
+              {oauthBusy
+                ? tr("正在跳转 Google…", "Connecting to Google…")
+                : tr("使用 Google 账号继续", "Continue with Google")}
+            </span>
+          </button>
+
+          <div className="tv2-auth-divider">
+            <span>{tr("或使用邮箱验证码", "or continue with email")}</span>
+          </div>
+        </>
+      )}
+
+      <form
+        className="tv2-auth-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void request(sent ? "verify" : "send");
+        }}
+      >
+        {sent ? (
+          <label className="tv2-auth-field">
+            <span className="tv2-auth-field-head">
+              <span>{tr("6 位验证码", "Verification code")}</span>
+            </span>
+            <input
+              className="tv2-auth-input is-code"
+              required
+              autoFocus
+              key="code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="000000"
+              maxLength={8}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+          </label>
+        ) : (
+          <label className="tv2-auth-field">
+            <span className="tv2-auth-field-head">
+              <span>{tr("邮箱地址", "Email address")}</span>
+            </span>
+            <input
+              className="tv2-auth-input"
+              required
+              autoFocus
+              key="email"
+              type="email"
+              autoComplete="email"
+              placeholder="name@company.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+        )}
+
+        {errorText && (
+          <p className="tv2-auth-alert" role="alert">
+            {errorText}
+          </p>
+        )}
+
+        <button className="tv2-auth-primary" disabled={!ready || busy || oauthBusy}>
+          {busy
+            ? tr("请稍等…", "Please wait…")
+            : sent
+              ? tr("验证并进入", "Verify & continue")
+              : tr("获取验证码", "Continue with Email")}
         </button>
-        <button type="button" disabled={busy} onClick={() => void request("send")}>
-          {tr("重发验证码", "Resend code")}
-        </button>
-      </div>}
-    </form>
-  </Gate>;
+
+        {sent && (
+          <div className="tv2-auth-subactions">
+            <button
+              type="button"
+              className="tv2-auth-link"
+              disabled={busy}
+              onClick={() => {
+                setSent(false);
+                setFailed(null);
+                setCooldown(0);
+              }}
+            >
+              {tr("← 更换邮箱", "← Change email")}
+            </button>
+            <button
+              type="button"
+              className="tv2-auth-link"
+              disabled={busy || cooldown > 0}
+              onClick={() => void request("send")}
+            >
+              {cooldown > 0
+                ? tr(`${cooldown}s 后可重发`, `Resend in ${cooldown}s`)
+                : tr("重发验证码", "Resend code")}
+            </button>
+          </div>
+        )}
+      </form>
+
+      <footer className="tv2-auth-foot">
+        {tr(
+          "你的分身记忆与授权凭据均采用独立加密存储，仅你本人可访问。",
+          "Your twin memory and connected accounts are encrypted and private to you.",
+        )}
+      </footer>
+    </Gate>
+  );
 }
 
 function VerifiedTwin() {
@@ -80,16 +275,31 @@ function VerifiedTwin() {
   const getToken = useRef(getAccessToken);
   getToken.current = getAccessToken;
   const client = useMemo(() => twinClient({ getToken: () => getToken.current() }), []);
-  if (!ready) return <Gate><p role="status">{tr("正在连接登录服务…", "Connecting to sign-in…")}</p></Gate>;
+
+  if (!ready) {
+    return (
+      <Gate>
+        <div className="tv2-auth-loading" role="status">
+          <span className="tv2-auth-spinner" aria-hidden="true" />
+          <span>{tr("正在连接安全登录服务…", "Connecting to sign-in…")}</span>
+        </div>
+      </Gate>
+    );
+  }
   if (!authenticated || !user) return <EmailLogin ready={ready} />;
-  return <TwinSessionProvider value={{ client, subject: user.id, getToken: () => getToken.current(), logout }}>
-    <TwinScreen key={user.id} />
-  </TwinSessionProvider>;
+  return (
+    <TwinSessionProvider
+      value={{ client, subject: user.id, getToken: () => getToken.current(), logout }}
+    >
+      <TwinScreen key={user.id} />
+    </TwinSessionProvider>
+  );
 }
 
 export default function TwinEntry() {
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     const request = new AbortController();
     fetch("/api/twin/v1/auth/config", { signal: request.signal, cache: "no-store" })
@@ -101,19 +311,56 @@ export default function TwinEntry() {
         if (data.mode !== "demo" && (data.mode !== "privy" || !data.app_id)) throw new Error();
         setConfig(data);
       })
-      .catch(() => { if (!request.signal.aborted) setFailed(true); });
+      .catch(() => {
+        if (!request.signal.aborted) setFailed(true);
+      });
     return () => request.abort();
   }, []);
 
-  if (!config) return <Gate>
-    <p role={failed ? "alert" : "status"}>{failed
-      ? tr("分身登录服务暂不可用。", "Twin sign-in is unavailable.")
-      : tr("正在连接分身…", "Connecting to your twin…")}</p>
-    {failed && <button className="primary" onClick={() => location.reload()}>{tr("重试", "Retry")}</button>}
-  </Gate>;
-  if (config.mode === "demo") return <TwinSessionProvider value={demo}><TwinScreen /></TwinSessionProvider>;
-  return <PrivyProvider appId={config.app_id} clientId={config.client_id || undefined}
-    config={{ loginMethods: ["email"], embeddedWallets: { ethereum: { createOnLogin: "off" } } }}>
-    <VerifiedTwin />
-  </PrivyProvider>;
+  if (!config) {
+    return (
+      <Gate>
+        {failed ? (
+          <>
+            <div className="tv2-auth-head">
+              <h1>{tr("暂时无法连接服务", "Service unavailable")}</h1>
+              <p role="alert">
+                {tr("分身登录服务暂不可用，请稍后重试。", "Twin sign-in is temporarily unavailable.")}
+              </p>
+            </div>
+            <button className="tv2-auth-primary" onClick={() => location.reload()}>
+              {tr("重新连接", "Retry")}
+            </button>
+          </>
+        ) : (
+          <div className="tv2-auth-loading" role="status">
+            <span className="tv2-auth-spinner" aria-hidden="true" />
+            <span>{tr("正在唤醒你的 Loka Twin…", "Waking up your Loka Twin…")}</span>
+          </div>
+        )}
+      </Gate>
+    );
+  }
+
+  if (config.mode === "demo") {
+    return (
+      <TwinSessionProvider value={demo}>
+        <TwinScreen />
+      </TwinSessionProvider>
+    );
+  }
+
+  return (
+    <PrivyProvider
+      appId={config.app_id}
+      clientId={config.client_id || undefined}
+      config={{
+        loginMethods: ["email", "google"],
+        appearance: { theme: "dark", accentColor: "#7cb8ff" },
+        embeddedWallets: { ethereum: { createOnLogin: "off" } },
+      }}
+    >
+      <VerifiedTwin />
+    </PrivyProvider>
+  );
 }
