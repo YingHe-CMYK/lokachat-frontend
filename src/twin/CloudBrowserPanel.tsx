@@ -63,33 +63,18 @@ export default function CloudBrowserPanel({
         </div>
       </div>
 
-      {isTakeover ? (
+      {isTakeover && (
         <div className="tv2-takeover-banner">
           <div>
-            <strong>{tr("需要你接管浏览器完成登录 / 验证", "Human takeover requested")}</strong>
+            <strong>{tr("请在下方浏览器中完成登录", "Sign in directly below")}</strong>
             <p>
               {session?.needs_takeover_reason ||
-                tr("请在下方实时浏览器中输完账号密码或验证码，完成后点击右侧按钮交回分身。", "Sign in or finish verification below, then hand control back to your Twin.")}
+                tr("直接在下方浏览器扫码或输入账号登录后，点右侧按钮让我继续读取。", "Sign in directly below, then click the button so your Twin can continue reading.")}
             </p>
           </div>
           <button type="button" className="tv2-btn primary" disabled={busy} onClick={onTakeoverResume}>
-            {tr("✓ 完成，交回分身", "✓ Hand back to Twin")}
+            {tr("✓ 登录好了，继续", "✓ Signed in, continue")}
           </button>
-        </div>
-      ) : (
-        <div className="tv2-browser-status-bar">
-          <span className="tv2-browser-live-label">
-            <i />
-            {tr("分身正在云端操控浏览器（Cookie 持久化保存）", "Twin controlling cloud browser (cookies persist)")}
-          </span>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="tv2-btn" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={onTakeoverStart}>
-              {tr("接管浏览器", "Take over")}
-            </button>
-            <button type="button" className="tv2-btn danger" style={{ padding: "4px 9px", fontSize: 11.5 }} onClick={onCloseSession}>
-              {tr("结束", "Stop")}
-            </button>
-          </div>
         </div>
       )}
 
