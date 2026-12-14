@@ -165,7 +165,12 @@
   color: var(--auth-sub);
 }
 
-/* OAuth button */
+/* OAuth buttons */
+.tv2-auth-oauth-group {
+  display: grid;
+  gap: 10px;
+}
+
 .tv2-auth-oauth {
   width: 100%;
   height: 46px;

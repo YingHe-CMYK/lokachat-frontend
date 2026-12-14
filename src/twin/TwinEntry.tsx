@@ -57,6 +57,18 @@ function GoogleIcon() {
   );
 }
 
+function GitHubIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+      />
+    </svg>
+  );
+}
+
 function Gate({ children }: { children: React.ReactNode }) {
   return (
     <div className="tv2-auth-shell">
@@ -84,9 +96,9 @@ function EmailLogin({ ready }: { ready: boolean }) {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<"google" | "github" | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const [failed, setFailed] = useState<"send" | "verify" | "google" | null>(null);
+  const [failed, setFailed] = useState<"send" | "verify" | "google" | "github" | null>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -115,15 +127,15 @@ function EmailLogin({ ready }: { ready: boolean }) {
     }
   };
 
-  const handleGoogle = async () => {
-    setOauthBusy(true);
+  const handleOAuth = async (provider: "google" | "github") => {
+    setOauthBusy(provider);
     setFailed(null);
     try {
-      await initOAuth({ provider: "google" });
+      await initOAuth({ provider });
     } catch {
-      setFailed("google");
+      setFailed(provider);
     } finally {
-      setOauthBusy(false);
+      setOauthBusy(null);
     }
   };
 
@@ -134,7 +146,9 @@ function EmailLogin({ ready }: { ready: boolean }) {
         ? tr("验证码不正确或已过期，请检查后重试。", "Invalid or expired code. Please check and try again.")
         : failed === "google"
           ? tr("Google 一键登录暂未在后台启用，请先使用下方邮箱验证码登录。", "Google sign-in is not enabled yet. Please use email verification below.")
-          : null;
+          : failed === "github"
+            ? tr("GitHub 一键登录暂未在后台启用，请先使用下方邮箱验证码登录。", "GitHub sign-in is not enabled yet. Please use email verification below.")
+            : null;
 
   return (
     <Gate>
@@ -153,19 +167,34 @@ function EmailLogin({ ready }: { ready: boolean }) {
 
       {!sent && (
         <>
-          <button
-            type="button"
-            className="tv2-auth-oauth"
-            disabled={!ready || busy || oauthBusy}
-            onClick={() => void handleGoogle()}
-          >
-            <GoogleIcon />
-            <span>
-              {oauthBusy
-                ? tr("正在跳转 Google…", "Connecting to Google…")
-                : tr("使用 Google 账号继续", "Continue with Google")}
-            </span>
-          </button>
+          <div className="tv2-auth-oauth-group">
+            <button
+              type="button"
+              className="tv2-auth-oauth"
+              disabled={!ready || busy || Boolean(oauthBusy)}
+              onClick={() => void handleOAuth("google")}
+            >
+              <GoogleIcon />
+              <span>
+                {oauthBusy === "google"
+                  ? tr("正在跳转 Google…", "Connecting to Google…")
+                  : tr("使用 Google 账号继续", "Continue with Google")}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="tv2-auth-oauth"
+              disabled={!ready || busy || Boolean(oauthBusy)}
+              onClick={() => void handleOAuth("github")}
+            >
+              <GitHubIcon />
+              <span>
+                {oauthBusy === "github"
+                  ? tr("正在跳转 GitHub…", "Connecting to GitHub…")
+                  : tr("使用 GitHub 账号继续", "Continue with GitHub")}
+              </span>
+            </button>
+          </div>
 
           <div className="tv2-auth-divider">
             <span>{tr("或使用邮箱验证码", "or continue with email")}</span>
@@ -224,7 +253,7 @@ function EmailLogin({ ready }: { ready: boolean }) {
           </p>
         )}
 
-        <button className="tv2-auth-primary" disabled={!ready || busy || oauthBusy}>
+        <button className="tv2-auth-primary" disabled={!ready || busy || Boolean(oauthBusy)}>
           {busy
             ? tr("请稍等…", "Please wait…")
             : sent
@@ -355,7 +384,7 @@ export default function TwinEntry() {
       appId={config.app_id}
       clientId={config.client_id || undefined}
       config={{
-        loginMethods: ["email", "google"],
+        loginMethods: ["email", "google", "github"],
         appearance: { theme: "dark", accentColor: "#7cb8ff" },
         embeddedWallets: { ethereum: { createOnLogin: "off" } },
       }}
