@@ -9,7 +9,7 @@ import type { LiveSearchResult } from "./peopleApi";
 import { appDisplayName, type EcoApp } from "./ecoApps";
 import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
-import { isAutonomousAgentIntent, type AgentRunResult } from "./agentApi";
+import { isAutonomousAgentIntent, type AgentInlineAction, type AgentRunResult } from "./agentApi";
 import type { ProactiveFollowup } from "./proactiveApi";
 import { tr } from "../i18n";
 
@@ -35,6 +35,8 @@ export default function ChatWorkspace({
   onExitApp,
   onRunAgent,
   onOpenCloudBrowser,
+  onInlineAction,
+  onAttachFiles,
   onSay,
   onOpenSettings,
   onInspectRecall,
@@ -63,6 +65,8 @@ export default function ChatWorkspace({
   onExitApp: () => void;
   onRunAgent: (prompt: string) => void;
   onOpenCloudBrowser: () => void;
+  onInlineAction: (action: AgentInlineAction) => Promise<void>;
+  onAttachFiles: (files: { name: string; text: string }[]) => Promise<void>;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
   onInspectRecall: (nodeIds: string[]) => void;
@@ -76,6 +80,18 @@ export default function ChatWorkspace({
   const [voiceHint, setVoiceHint] = useState("");
   const [activeCatId, setActiveCatId] = useState<string>("");
   const [followupsOpen, setFollowupsOpen] = useState(false);
+  const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleChatFiles = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const files: { name: string; text: string }[] = [];
+    for (const f of Array.from(list).slice(0, 8)) {
+      files.push({ name: f.name, text: await f.text() });
+    }
+    await onAttachFiles(files);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   useEffect(() => {
     if (activeApp && activeApp.categories.length > 0) {
@@ -541,6 +557,35 @@ export default function ChatWorkspace({
                   ))}
                 </div>
                 {run.answer && <div className="tv2-agent-answer">{run.answer}</div>}
+                {run.actions && run.actions.length > 0 && (
+                  <div className="tv2-filter-row" style={{ marginTop: 10 }}>
+                    {run.actions.map((act, idx) => {
+                      const actKey = `${run.id}_${idx}`;
+                      const label = act.labelZh || act.labelEn
+                        ? tr(act.labelZh || act.labelEn || "", act.labelEn || act.labelZh || "")
+                        : act.label || "";
+                      return (
+                        <button
+                          key={actKey}
+                          type="button"
+                          className={`tv2-btn${act.type === "oauth" ? " primary" : ""}`}
+                          style={{ padding: "6px 13px", fontSize: 12.5 }}
+                          disabled={actionBusyKey === actKey}
+                          onClick={async () => {
+                            setActionBusyKey(actKey);
+                            try {
+                              await onInlineAction(act);
+                            } finally {
+                              setActionBusyKey(null);
+                            }
+                          }}
+                        >
+                          {actionBusyKey === actKey ? tr("正在打开…", "Opening…") : label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </React.Fragment>
@@ -579,15 +624,24 @@ export default function ChatWorkspace({
 
       <div className="tv2-composer-dock">
         <form className="tv2-composer" onSubmit={submit}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".txt,.md,.markdown,.json,.eml,.mbox,.ics,.csv"
+            hidden
+            onChange={(e) => void handleChatFiles(e.target.files)}
+          />
           <button
             type="button"
             className="tv2-circle-btn"
-            title={tr("连接数据源或上传文件", "Connect sources or upload files")}
-            aria-label={tr("连接数据源", "Connect sources")}
-            onClick={onOpenSettings}
+            title={tr("发送本地文件给分身阅读", "Attach local files for your Twin to read")}
+            aria-label={tr("附加文件", "Attach files")}
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
           </button>
           <input

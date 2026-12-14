@@ -24,11 +24,21 @@ export interface AgentTraceStep {
   status: "running" | "done" | "needs_takeover";
 }
 
+export interface AgentInlineAction {
+  type: "oauth" | "browser";
+  scope?: string;
+  url?: string;
+  labelZh?: string;
+  labelEn?: string;
+  label?: string;
+}
+
 export interface AgentRunResult {
   id: string;
   prompt: string;
   steps: AgentTraceStep[];
   answer: string;
+  actions?: AgentInlineAction[];
   running: boolean;
 }
 
@@ -100,7 +110,7 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
       handlers: {
         onStep: (step: AgentTraceStep) => void;
         onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
-        onAnswer: (text: string) => void;
+        onAnswer: (text: string, actions?: AgentInlineAction[]) => void;
       },
     ): Promise<void> {
       const res = await fetch(`${base}/agent/run`, {
@@ -130,7 +140,12 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
               const payload = JSON.parse(line.slice(5).trim());
               if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
               else if (currentEvent === "workspace") handlers.onWorkspace(payload);
-              else if (currentEvent === "answer") handlers.onAnswer(String(payload.text || ""));
+              else if (currentEvent === "answer") {
+                handlers.onAnswer(
+                  String(payload.text || ""),
+                  Array.isArray(payload.actions) ? (payload.actions as AgentInlineAction[]) : undefined,
+                );
+              }
             } catch {
               // ignore malformed chunk
             }

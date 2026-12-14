@@ -1119,9 +1119,9 @@ export default function TwinScreen() {
             setPanelOpen(true);
           }
         },
-        onAnswer: (text) => {
+        onAnswer: (text, actions) => {
           setAgentRuns((prev) =>
-            prev.map((r) => (r.id === runId ? { ...r, answer: text, running: false } : r)),
+            prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
           );
         },
       });
@@ -1283,6 +1283,26 @@ export default function TwinScreen() {
                 onExitApp={() => setActiveAppId(null)}
                 onRunAgent={(p) => void handleRunAgent(p)}
                 onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
+                onInlineAction={async (act) => {
+                  if (act.type === "oauth" && act.scope && agentApi) {
+                    const res = await agentApi.startOneClickOAuth(act.scope).catch(() => null);
+                    if (res?.configured && res.url) {
+                      window.location.href = res.url;
+                      return;
+                    }
+                    setError(
+                      tr(
+                        "该平台的一键 OAuth 密钥尚未配置，请检查服务器 twin.env。",
+                        "OAuth credentials for this provider are not configured yet.",
+                      ),
+                    );
+                  } else if (act.type === "browser") {
+                    await handleOpenCloudBrowser(act.url || "https://x.com/home");
+                  }
+                }}
+                onAttachFiles={async (files) => {
+                  await upload("docs", files.length === 1 ? files[0].name : `${files.length} files`, files);
+                }}
                 onSay={(text, opts) => {
                   say(text, {
                     ...opts,
@@ -1396,8 +1416,6 @@ export default function TwinScreen() {
           {section === "settings" && (
             <SettingsWorkspace
               twinId={twinId}
-              grants={grants}
-              busy={busy}
               push={push}
               proactiveSettings={proactiveSettings}
               onUpdateProactiveSettings={async (patch) => {
@@ -1413,34 +1431,6 @@ export default function TwinScreen() {
                 await refreshProactive();
                 setSection("chat");
               }}
-              onOneClickOAuth={async (scope) => {
-                if (!agentApi) return null;
-                const res = await agentApi.startOneClickOAuth(scope).catch(() => null);
-                if (res?.configured && res.url) {
-                  window.location.href = res.url;
-                  return null;
-                }
-                if (scope === "git") {
-                  return tr(
-                    "服务器尚未填入 GitHub OAuth 密钥：在 infra/twin.env 填入 LOKA_GITHUB_CLIENT_ID 和 LOKA_GITHUB_CLIENT_SECRET 重启 twin 即可一键授权。",
-                    "Add LOKA_GITHUB_CLIENT_ID & LOKA_GITHUB_CLIENT_SECRET to infra/twin.env to enable 1-click GitHub OAuth.",
-                  );
-                }
-                if (scope === "mail" || scope === "calendar") {
-                  return tr(
-                    "服务器尚未填入 Google OAuth 密钥：在 infra/twin.env 填入 LOKA_GOOGLE_CLIENT_ID 和 LOKA_GOOGLE_CLIENT_SECRET 重启 twin 即可一键授权。",
-                    "Add LOKA_GOOGLE_CLIENT_ID & LOKA_GOOGLE_CLIENT_SECRET to infra/twin.env to enable 1-click Google OAuth.",
-                  );
-                }
-                return tr(
-                  "该平台一键授权需在 infra/twin.env 配置 LOKA_COMPOSIO_API_KEY 后生效。",
-                  "Add LOKA_COMPOSIO_API_KEY to infra/twin.env to enable 1-click OAuth for this app.",
-                );
-              }}
-              onConnect={connect}
-              onSync={syncSource}
-              onDisconnect={disconnect}
-              onUpload={upload}
               onSwitchTwin={startOver}
             />
           )}
