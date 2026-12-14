@@ -1351,6 +1351,30 @@ export default function TwinScreen() {
               grants={grants}
               busy={busy}
               push={push}
+              onOneClickOAuth={async (scope) => {
+                if (!agentApi) return null;
+                const res = await agentApi.startOneClickOAuth(scope).catch(() => null);
+                if (res?.configured && res.url) {
+                  window.location.href = res.url;
+                  return null;
+                }
+                if (scope === "git") {
+                  return tr(
+                    "服务器尚未填入 GitHub OAuth 密钥：在 infra/twin.env 填入 LOKA_GITHUB_CLIENT_ID 和 LOKA_GITHUB_CLIENT_SECRET 重启 twin 即可一键授权。",
+                    "Add LOKA_GITHUB_CLIENT_ID & LOKA_GITHUB_CLIENT_SECRET to infra/twin.env to enable 1-click GitHub OAuth.",
+                  );
+                }
+                if (scope === "mail" || scope === "calendar") {
+                  return tr(
+                    "服务器尚未填入 Google OAuth 密钥：在 infra/twin.env 填入 LOKA_GOOGLE_CLIENT_ID 和 LOKA_GOOGLE_CLIENT_SECRET 重启 twin 即可一键授权。",
+                    "Add LOKA_GOOGLE_CLIENT_ID & LOKA_GOOGLE_CLIENT_SECRET to infra/twin.env to enable 1-click Google OAuth.",
+                  );
+                }
+                return tr(
+                  "该平台一键授权需在 infra/twin.env 配置 LOKA_COMPOSIO_API_KEY 后生效。",
+                  "Add LOKA_COMPOSIO_API_KEY to infra/twin.env to enable 1-click OAuth for this app.",
+                );
+              }}
               onConnect={connect}
               onSync={syncSource}
               onDisconnect={disconnect}

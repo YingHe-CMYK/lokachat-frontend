@@ -4,21 +4,20 @@ import type { TwinPushController } from "./useTwinPush";
 import VisitorPreview from "./VisitorPreview";
 import { lang, setLang, tr } from "../i18n";
 
-const CONNECTABLE = new Set(["mail", "git", "calendar", "notion", "slack", "gdrive"]);
-
-const TOKEN_PLACEHOLDER: Record<string, [string, string]> = {
-  git: ["粘贴只读 GitHub Personal Access Token (ghp_...)", "GitHub Personal Access Token (ghp_...)"],
-  notion: ["粘贴 Notion Internal Integration Secret (ntn_...)", "Notion Integration Secret (ntn_...)"],
-  slack: ["粘贴只读 Slack Token (xoxb-... / xoxp-...)", "Slack read-only Token (xoxb-... / xoxp-...)"],
-  gdrive: ["粘贴只读 Google Drive OAuth Access Token", "Google Drive Access Token"],
-};
+const ONE_CLICK_APPS: { id: string; labelZh: string; labelEn: string }[] = [
+  { id: "mail", labelZh: "Gmail", labelEn: "Gmail" },
+  { id: "git", labelZh: "GitHub", labelEn: "GitHub" },
+  { id: "calendar", labelZh: "Google 日历", labelEn: "Google Calendar" },
+  { id: "slack", labelZh: "Slack", labelEn: "Slack" },
+  { id: "notion", labelZh: "Notion", labelEn: "Notion" },
+];
 
 export default function SettingsWorkspace({
   twinId,
   grants,
   busy,
   push,
-  onConnect,
+  onOneClickOAuth,
   onSync,
   onDisconnect,
   onUpload,
@@ -28,6 +27,7 @@ export default function SettingsWorkspace({
   grants: GrantsBody | null;
   busy: boolean;
   push: TwinPushController;
+  onOneClickOAuth: (scope: string) => Promise<string | null>;
   onConnect: (body: ConnectBody) => Promise<void>;
   onSync: (scope: string) => void;
   onDisconnect: (scope: string) => void;
@@ -35,43 +35,20 @@ export default function SettingsWorkspace({
   onSwitchTwin: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [selectedScope, setSelectedScope] = useState<string | null>(null);
-  const [token, setToken] = useState("");
-  const [mailProvider, setMailProvider] = useState("gmail");
-  const [mailHost, setMailHost] = useState("imap.gmail.com");
-  const [mailUser, setMailUser] = useState("");
-  const [mailPass, setMailPass] = useState("");
-  const [calUrl, setCalUrl] = useState("");
-  const [err, setErr] = useState("");
+  const [oauthNotice, setOauthNotice] = useState("");
+  const [connectingId, setConnectingId] = useState<string | null>(null);
 
-  const allScopes: Scope[] = (grants?.may_request ?? []).filter((s) => CONNECTABLE.has(s.id));
-  const connectedScopes = allScopes.filter((s) => Boolean(s.connection));
-  const availableScopes = allScopes.filter((s) => !s.connection);
+  const connectedScopes: Scope[] = (grants?.may_request ?? []).filter((s) => Boolean(s.connection));
+  const connectedIds = new Set(connectedScopes.map((s) => s.id));
 
-  const submitConnect = async (scope: string) => {
-    setErr("");
+  const triggerOAuth = async (scope: string) => {
+    setOauthNotice("");
+    setConnectingId(scope);
     try {
-      if (scope === "mail") {
-        await onConnect({
-          scope: "mail",
-          provider: mailProvider,
-          host: mailProvider === "custom" ? mailHost.trim() : undefined,
-          user: mailUser.trim(),
-          password: mailPass.trim(),
-        });
-      } else if (scope === "calendar") {
-        await onConnect({ scope: "calendar", url: calUrl.trim() });
-      } else {
-        await onConnect({ scope, token: token.trim() });
-      }
-      setSelectedScope(null);
-      setPickerOpen(false);
-      setToken("");
-      setMailPass("");
-      setCalUrl("");
-    } catch (e) {
-      setErr(String((e as Error)?.message || e));
+      const msg = await onOneClickOAuth(scope);
+      if (msg) setOauthNotice(msg);
+    } finally {
+      setConnectingId(null);
     }
   };
 
@@ -91,7 +68,7 @@ export default function SettingsWorkspace({
           <div>
             <h1>{tr("设置", "Settings")}</h1>
             <p className="tv2-page-sub">
-              {tr("管理主动通知、已授权连接、访客隐私与语言", "Manage proactive alerts, active connections, privacy, and language")}
+              {tr("管理主动通知、一键授权连接、访客隐私与语言", "Manage proactive alerts, one-click connections, privacy, and language")}
             </p>
           </div>
         </div>
@@ -140,114 +117,59 @@ export default function SettingsWorkspace({
 
         <section className="tv2-card">
           <div className="t-card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h2>{tr("已授权连接与本地资料", "Active Connections & Local Notes")}</h2>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {availableScopes.length > 0 && (
+            <h2>{tr("一键授权连接", "One-Click Connections")}</h2>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".txt,.md,.markdown,.json,.eml,.mbox,.ics,.csv"
+              hidden
+              onChange={(e) => void handleFiles(e.target.files)}
+            />
+            <button type="button" className="tv2-btn" style={{ padding: "5px 11px", fontSize: 12 }} disabled={busy} onClick={() => fileRef.current?.click()}>
+              {tr("+ 上传本地文件", "+ Upload files")}
+            </button>
+          </div>
+          <p className="t-muted" style={{ margin: "4px 0 10px" }}>
+            {tr(
+              "点击即可跳转官方 OAuth 一键同意授权，无需填写密码或 Token。",
+              "Click to authorize via official OAuth — no passwords or tokens required.",
+            )}
+          </p>
+
+          <div className="tv2-filter-row">
+            {ONE_CLICK_APPS.map((app) => {
+              const isConnected = connectedIds.has(app.id);
+              return (
                 <button
+                  key={app.id}
                   type="button"
-                  className="tv2-btn primary"
-                  style={{ padding: "5px 11px", fontSize: 12 }}
-                  disabled={busy}
+                  className={`tv2-btn${isConnected ? "" : " primary"}`}
+                  style={{ padding: "6px 13px", fontSize: 12.5 }}
+                  disabled={busy || connectingId === app.id}
                   onClick={() => {
-                    setErr("");
-                    setPickerOpen((o) => !o);
+                    if (isConnected) onSync(app.id);
+                    else void triggerOAuth(app.id);
                   }}
                 >
-                  {pickerOpen ? tr("收起", "Close") : tr("+ 授权平台", "+ Connect app")}
+                  {connectingId === app.id
+                    ? tr("跳转授权中…", "Redirecting…")
+                    : isConnected
+                      ? `✓ ${tr(app.labelZh, app.labelEn)}`
+                      : tr(`一键连接 ${app.labelZh}`, `Connect ${app.labelEn}`)}
                 </button>
-              )}
-              <input
-                ref={fileRef}
-                type="file"
-                multiple
-                accept=".txt,.md,.markdown,.json,.eml,.mbox,.ics,.csv"
-                hidden
-                onChange={(e) => void handleFiles(e.target.files)}
-              />
-              <button type="button" className="tv2-btn" style={{ padding: "5px 11px", fontSize: 12 }} disabled={busy} onClick={() => fileRef.current?.click()}>
-                {tr("+ 上传本地文件", "+ Upload files")}
-              </button>
-            </div>
+              );
+            })}
           </div>
 
-          {pickerOpen && availableScopes.length > 0 && (
-            <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "rgba(5, 8, 17, 0.6)", border: "1px solid var(--tv2-line-strong)", display: "grid", gap: 10 }}>
-              <div className="tv2-filter-row">
-                {availableScopes.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`tv2-filter-pill${selectedScope === s.id ? " on" : ""}`}
-                    onClick={() => {
-                      setErr("");
-                      setToken("");
-                      setSelectedScope(s.id);
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              {selectedScope === "mail" && (
-                <div style={{ display: "grid", gap: 8 }}>
-                  <select className="tv2-search" value={mailProvider} onChange={(e) => setMailProvider(e.target.value)}>
-                    <option value="gmail">Gmail</option>
-                    <option value="qq">QQ Mail</option>
-                    <option value="163">163 Mail</option>
-                    <option value="feishu">{tr("飞书邮箱", "Feishu Mail")}</option>
-                    <option value="icloud">iCloud Mail</option>
-                    <option value="custom">{tr("自定义 IMAP", "Custom IMAP")}</option>
-                  </select>
-                  {mailProvider === "custom" && (
-                    <input className="tv2-search" value={mailHost} onChange={(e) => setMailHost(e.target.value)} placeholder="IMAP Host (e.g. imap.company.com)" />
-                  )}
-                  <input className="tv2-search" type="email" value={mailUser} onChange={(e) => setMailUser(e.target.value)} placeholder={tr("完整邮箱地址", "Email address")} />
-                  <input className="tv2-search" type="password" value={mailPass} onChange={(e) => setMailPass(e.target.value)} placeholder={tr("16 位应用专用密码 / 授权码", "16-char App Password")} />
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button type="button" className="tv2-btn primary" disabled={busy || !mailUser.trim() || !mailPass.trim()} onClick={() => void submitConnect("mail")}>
-                      {tr("确认授权", "Authorize")}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {selectedScope && TOKEN_PLACEHOLDER[selectedScope] && (
-                <div className="t-visitor-form" style={{ marginTop: 0 }}>
-                  <input
-                    type="password"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder={tr(TOKEN_PLACEHOLDER[selectedScope][0], TOKEN_PLACEHOLDER[selectedScope][1])}
-                  />
-                  <button type="button" disabled={busy || !token.trim()} onClick={() => void submitConnect(selectedScope)}>
-                    {tr("确认授权", "Authorize")}
-                  </button>
-                </div>
-              )}
-
-              {selectedScope === "calendar" && (
-                <div className="t-visitor-form" style={{ marginTop: 0 }}>
-                  <input value={calUrl} onChange={(e) => setCalUrl(e.target.value)} placeholder="Private iCal (.ics) URL" />
-                  <button type="button" disabled={busy || !calUrl.trim()} onClick={() => void submitConnect("calendar")}>
-                    {tr("确认授权", "Authorize")}
-                  </button>
-                </div>
-              )}
-
-              {err && <p className="t-err" style={{ margin: 0 }}>{err}</p>}
-            </div>
+          {oauthNotice && (
+            <p className="t-muted" style={{ marginTop: 10, color: "#fde68a", fontSize: 12.5 }}>
+              {oauthNotice}
+            </p>
           )}
 
-          {connectedScopes.length === 0 ? (
-            <p className="t-muted" style={{ margin: "8px 0 0" }}>
-              {tr(
-                "暂未连接外部平台。点击右上角「+ 授权平台」即可连接邮箱、GitHub、Slack、Notion、日历或 Google Drive（加密持久化，重启不丢）。",
-                "No external accounts connected yet. Click '+ Connect app' above to authorize Email, GitHub, Slack, Notion, Calendar, or Google Drive.",
-              )}
-            </p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+          {connectedScopes.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
               {connectedScopes.map((s) => (
                 <div
                   key={s.id}
