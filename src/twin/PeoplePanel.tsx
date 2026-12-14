@@ -401,25 +401,30 @@ export default function PeoplePanel({
           </div>
         )}
 
+        {view === "results" && searching && !search && (
+          <div className="tv2-panel-meta-box" style={{ textAlign: "center", padding: "28px 16px" }}>
+            <strong style={{ display: "block", marginBottom: 6 }}>
+              {tr("分身正在全网检索并核验候选人…", "Finding & verifying matched people…")}
+            </strong>
+            <small className="t-muted">
+              {tr("正在自动比对背景、主页与联系方式，马上呈现结果", "Matching profiles, evidence, and contact paths")}
+            </small>
+          </div>
+        )}
+
         {view === "results" && search && (
           <>
             <div className="tv2-panel-meta-box">
               <div className="tv2-meta-head-row">
                 <div className="tv2-provider-row" style={{ marginTop: 0 }}>
+                  {searching && (
+                    <span className="tv2-provider-chip">{tr("检索中…", "Searching…")}</span>
+                  )}
                   {search.providers_used.map((prov) => (
                     <span key={prov} className="tv2-provider-chip">
                       {providerLabel(prov)}
                     </span>
                   ))}
-                </div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <button
-                    type="button"
-                    className="tv2-inline-link"
-                    onClick={onEditCriteriaFromSearch}
-                  >
-                    {tr("调整条件", "Edit criteria")}
-                  </button>
                 </div>
               </div>
               <strong style={{ display: "block", marginTop: 4 }}>{search.query}</strong>

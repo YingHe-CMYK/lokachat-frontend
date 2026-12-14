@@ -607,21 +607,36 @@ export default function TwinScreen() {
 
   const handlePeopleSearch = (query: string, kind?: AudienceKind) => {
     const localPlan = buildLocalPlan(query, kind);
-    setDraftPlan({ ...localPlan, ranking_pref: rankingPref });
-    setPanelView("plan");
+    const planWithPref: PeoplePlan = { ...localPlan, ranking_pref: rankingPref };
+    setDraftPlan(planWithPref);
+    setPanelView("results");
     setPanelOpen(true);
     setSection("chat");
-    if (peopleApi) {
-      peopleApi
-        .plan(query, kind)
-        .then((remotePlan) => {
+    setSearchingPeople(true);
+    void (async () => {
+      try {
+        if (peopleApi) {
+          const remotePlan = await peopleApi.plan(query, kind).catch(() => planWithPref);
           setDraftPlan(remotePlan);
-          if (remotePlan.ranking_pref && remotePlan.ranking_pref !== "auto") {
-            setRankingPref(remotePlan.ranking_pref);
-          }
-        })
-        .catch(() => undefined);
-    }
+          const prefToUse =
+            remotePlan.ranking_pref && remotePlan.ranking_pref !== "auto"
+              ? remotePlan.ranking_pref
+              : rankingPref;
+          const res = await peopleApi.search(remotePlan.query, {
+            kind: remotePlan.kind,
+            criteria: remotePlan.criteria,
+            ranking_pref: prefToUse,
+          });
+          setLatestSearch(res);
+          return;
+        }
+      } catch {
+        // fallback to local preview search
+      } finally {
+        setSearchingPeople(false);
+      }
+      setLatestSearch(buildLocalSearchResult(query, kind, localPlan.criteria, rankingPref));
+    })();
   };
 
   const handleExecutePlan = async (plan: PeoplePlan) => {
