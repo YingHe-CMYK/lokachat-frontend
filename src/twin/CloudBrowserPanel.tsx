@@ -56,26 +56,8 @@ export default function CloudBrowserPanel({
           </button>
         </form>
 
-        <div className="tv2-browser-quick-links">
-          {(
-            [
-              ["LinkedIn", "https://www.linkedin.com/feed/"],
-              ["X", "https://x.com/messages"],
-              ["LokaWorld", "https://lokaworld.vercel.app/"],
-              ["Exchange", "https://loka-round-exchange.pages.dev/"],
-            ] as [string, string][]
-          ).map(([label, href]) => (
-            <button
-              key={label}
-              type="button"
-              className="tv2-filter-pill"
-              style={{ padding: "3px 9px", fontSize: 11 }}
-              onClick={() => onNavigate(href)}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="tv2-provider-chip" style={{ marginLeft: "auto" }}>
+        <div className="tv2-browser-quick-links" style={{ justifyContent: "flex-end" }}>
+          <span className="tv2-provider-chip">
             {providerBadge}
           </span>
         </div>
