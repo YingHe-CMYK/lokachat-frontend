@@ -72,7 +72,6 @@ export default function ContactsWorkspace({
   onSendMessage,
   onOpenPeopleLists,
   onOpenSettings,
-  onQuickAddContact,
   onOpenInCloudBrowser,
 }: {
   contacts: ContactRecord[];
@@ -93,12 +92,8 @@ export default function ContactsWorkspace({
   onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
   onOpenPeopleLists: () => void;
   onOpenSettings: () => void;
-  onQuickAddContact?: (name: string, handleOrEmail: string) => void;
   onOpenInCloudBrowser?: (url: string, draftText?: string) => void;
 }) {
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [quickName, setQuickName] = useState("");
-  const [quickTarget, setQuickTarget] = useState("");
   const [filter, setFilter] = useState<"all" | "needs_reply" | "draft_ready" | "confirmed">("all");
   const [draft, setDraft] = useState("");
   const [editingEmail, setEditingEmail] = useState(false);
@@ -145,77 +140,17 @@ export default function ContactsWorkspace({
   return (
     <div className="tv2-page">
       <div className="tv2-contacts-wrap">
-        <div className="tv2-page-head" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div className="tv2-page-head">
           <div>
             <h1>{tr("联系人", "Contacts")}</h1>
             <p className="tv2-page-sub">
               {tr(
-                "你可以让分身先帮你找人，或者直接填目标联系人立刻开始外联聊天",
-                "Ask your Twin to find people first, or add someone directly to start outreach",
+                "查看分身帮你触达的联系人、外联草稿与回信，随时一键接管",
+                "Review everyone your Twin reached out to, approve drafts, or take over anytime",
               )}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <button type="button" className="tv2-btn" onClick={onOpenPeopleLists}>
-              {tr("🔍 先帮我找人", "🔍 Find people first")}
-            </button>
-            {onQuickAddContact && (
-              <button
-                type="button"
-                className="tv2-btn primary"
-                onClick={() => setQuickOpen((v) => !v)}
-              >
-                {tr("+ 直接找人开聊", "+ Start direct outreach")}
-              </button>
-            )}
-          </div>
         </div>
-
-        {quickOpen && onQuickAddContact && (
-          <form
-            className="tv2-card"
-            style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "12px 14px" }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!quickName.trim()) return;
-              onQuickAddContact(quickName.trim(), quickTarget.trim());
-              setQuickName("");
-              setQuickTarget("");
-              setQuickOpen(false);
-            }}
-          >
-            <input
-              style={{
-                flex: "1 1 140px",
-                padding: "8px 11px",
-                borderRadius: 10,
-                border: "1px solid var(--tv2-line)",
-                background: "rgba(5,8,17,0.6)",
-                color: "var(--tv2-ink)",
-              }}
-              value={quickName}
-              onChange={(e) => setQuickName(e.target.value)}
-              placeholder={tr("对方称呼（如：张总 / Alex）", "Name (e.g. Alex)")}
-              required
-            />
-            <input
-              style={{
-                flex: "2 1 220px",
-                padding: "8px 11px",
-                borderRadius: 10,
-                border: "1px solid var(--tv2-line)",
-                background: "rgba(5,8,17,0.6)",
-                color: "var(--tv2-ink)",
-              }}
-              value={quickTarget}
-              onChange={(e) => setQuickTarget(e.target.value)}
-              placeholder={tr("邮箱 或 LinkedIn / X 主页链接（选填）", "Email or LinkedIn / X URL (optional)")}
-            />
-            <button type="submit" className="tv2-btn primary">
-              {tr("立即开始聊天", "Start chat")}
-            </button>
-          </form>
-        )}
 
         {channelNotice && (
           <div className="tv2-channel-notice">
