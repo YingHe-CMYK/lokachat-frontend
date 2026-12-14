@@ -44,7 +44,7 @@ async function authHeaders(getToken?: () => Promise<string | null>): Promise<Rec
 }
 
 export function isAutonomousAgentIntent(text: string): boolean {
-  return /(浏览器|打开|登录|登陆|领英|linkedin|推特|twitter|x\.com|发私信|私信|dm\s|browse|open\s+http|https?:\/\/)/i.test(
+  return /(浏览器|打开|登录|登陆|领英|linkedin|推特|twitter|x\.com|发私信|私信|发邮件|发消息|定时找人|追踪|帮我找|找投资人|找项目|找合作|找用户|外联|草拟|dm\s|browse|open\s+http|https?:\/\/|find\s+(?:seed\s+)?(?:investors|founders|partners|people|users)|send\s+email|reach\s+out)/i.test(
     text,
   );
 }
