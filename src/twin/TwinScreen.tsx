@@ -43,6 +43,11 @@ import AppDiscoverPopover from "./AppDiscoverPopover";
 import QuickConnectModal, { type QuickConnectScope } from "./ProactiveAuthModal";
 import { appDisplayName, getEcoApp } from "./ecoApps";
 import {
+  createAgentApi,
+  type AgentRunResult,
+  type CloudBrowserSession,
+} from "./agentApi";
+import {
   INITIAL_CONTACTS,
   runPeopleSearch,
   type AudienceKind,
@@ -212,18 +217,45 @@ export default function TwinScreen() {
   const [authNudgeDismissed, setAuthNudgeDismissed] = useState(false);
   const [panelOpen, setPanelOpen] = useState<boolean>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
-    return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules";
+    return panel === "plan" || panel === "lists" || panel === "results" || panel === "schedules" || panel === "browser";
   });
   const [panelView, setPanelView] = useState<PeoplePanelView>(() => {
     const panel = new URLSearchParams(location.search).get("panel");
+    if (panel === "browser") return "browser";
     if (panel === "plan") return "plan";
     if (panel === "results") return "results";
     if (panel === "schedules") return "schedules";
     return "lists";
   });
-  const [panelWidth, setPanelWidth] = useState(430);
+  const [panelWidth, setPanelWidth] = useState(440);
+  const [browserSession, setBrowserSession] = useState<CloudBrowserSession | null>(() =>
+    new URLSearchParams(location.search).get("panel") === "browser"
+      ? {
+          session_id: "cb_preview",
+          twin_id: "demo",
+          provider: "preview",
+          status: "needs_takeover",
+          current_url: "https://www.linkedin.com/in/yokoli",
+          live_view_url: null,
+          needs_takeover_reason: "Sign in on LinkedIn once so your Twin can send DMs and track replies automatically.",
+          error: null,
+          started_at: new Date().toISOString(),
+          action_log: [
+            { at: new Date().toISOString(), action: "session_started", detail: "Started persistent cloud browser session" },
+            { at: new Date().toISOString(), action: "navigate", detail: "Opened https://www.linkedin.com/in/yokoli" },
+            { at: new Date().toISOString(), action: "prepare_dm", detail: "Drafted intro DM — waiting for first-time LinkedIn sign-in" },
+          ],
+        }
+      : null,
+  );
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const [agentRuns, setAgentRuns] = useState<AgentRunResult[]>([]);
   const peopleApi = useMemo(
     () => (twinId ? createPeopleApi(twinId, getToken) : null),
+    [twinId, getToken],
+  );
+  const agentApi = useMemo(
+    () => (twinId ? createAgentApi(twinId, getToken) : null),
     [twinId, getToken],
   );
   const [tab, setTab] = useState<Tab>("sea");
@@ -961,6 +993,118 @@ export default function TwinScreen() {
     }
   };
 
+  const handleOpenCloudBrowser = async (url?: string) => {
+    setSection("chat");
+    setPanelView("browser");
+    setPanelOpen(true);
+    if (!agentApi) return;
+    setBrowserBusy(true);
+    try {
+      const s = await agentApi.startBrowser(url || browserSession?.current_url || "https://www.linkedin.com/feed/");
+      setBrowserSession(s);
+    } catch {
+      setBrowserSession((cur) => cur ?? {
+        session_id: `cb_${Date.now()}`,
+        twin_id: twinId || "local",
+        provider: "preview",
+        status: "running",
+        current_url: url || "https://www.linkedin.com/feed/",
+        live_view_url: null,
+        needs_takeover_reason: null,
+        error: null,
+        started_at: new Date().toISOString(),
+        action_log: [{ at: new Date().toISOString(), action: "session_started", detail: `Opened ${url || "https://www.linkedin.com/feed/"}` }],
+      });
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const handleBrowserAction = async (
+    action: "navigate" | "takeover_start" | "takeover_resume" | "close",
+    url?: string,
+  ) => {
+    if (action === "close") {
+      if (agentApi) await agentApi.closeBrowser();
+      setBrowserSession(null);
+      setPanelOpen(false);
+      return;
+    }
+    if (!agentApi) return;
+    setBrowserBusy(true);
+    try {
+      const s = await agentApi.browserAction(action, { url });
+      setBrowserSession(s);
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const handleRunAgent = async (prompt: string) => {
+    const runId = `run_${Date.now()}`;
+    setAgentRuns((prev) => [...prev, { id: runId, prompt, steps: [], answer: "", running: true }]);
+    setMode("think");
+    if (!agentApi) return;
+    try {
+      await agentApi.runAgentStream(prompt, {
+        onStep: (step) => {
+          setAgentRuns((prev) =>
+            prev.map((r) => {
+              if (r.id !== runId) return r;
+              const idx = r.steps.findIndex((s) => s.id === step.id);
+              const nextSteps = idx >= 0
+                ? r.steps.map((s, i) => (i === idx ? step : s))
+                : [...r.steps, step];
+              return { ...r, steps: nextSteps };
+            }),
+          );
+        },
+        onWorkspace: (payload) => {
+          if (payload.mode === "results" && payload.search) {
+            setLatestSearch(payload.search as LiveSearchResult);
+            setPanelView("results");
+            setPanelOpen(true);
+          } else if (payload.mode === "browser" && payload.session) {
+            setBrowserSession(payload.session);
+            setPanelView("browser");
+            setPanelOpen(true);
+          }
+        },
+        onAnswer: (text) => {
+          setAgentRuns((prev) =>
+            prev.map((r) => (r.id === runId ? { ...r, answer: text, running: false } : r)),
+          );
+        },
+      });
+    } catch {
+      setAgentRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                running: false,
+                answer: tr("分身自主执行任务中断，请检查后端连接后重试。", "Agent run interrupted — check backend connection."),
+              }
+            : r,
+        ),
+      );
+    } finally {
+      setMode("listen");
+      setAgentRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, running: false } : r)));
+    }
+  };
+
+  const handleQuickConnectTrigger = async (scope: QuickConnectScope) => {
+    if (agentApi) {
+      const oauth = await agentApi.startOneClickOAuth(scope).catch(() => null);
+      if (oauth?.configured && oauth.url) {
+        window.location.href = oauth.url;
+        return;
+      }
+    }
+    setQuickConnectScope(scope);
+  };
+
   const unreadContactsCount = contacts.filter((c) => c.unread).length;
 
   const mailConnected = Boolean(
@@ -1075,12 +1219,15 @@ export default function TwinScreen() {
                 latestSearch={latestSearch}
                 panelOpen={panelOpen}
                 activeApp={activeApp}
+                agentRuns={agentRuns}
                 mailConnected={mailConnected}
                 gitConnected={gitConnected}
                 showAuthNudge={!authNudgeDismissed}
                 onDismissAuthNudge={() => setAuthNudgeDismissed(true)}
-                onQuickConnect={(sc) => setQuickConnectScope(sc)}
+                onQuickConnect={(sc) => void handleQuickConnectTrigger(sc)}
                 onExitApp={() => setActiveAppId(null)}
+                onRunAgent={(p) => void handleRunAgent(p)}
+                onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
                 onSay={say}
                 onOpenSettings={() => {
                   setSection("settings");
@@ -1135,7 +1282,13 @@ export default function TwinScreen() {
                   onUpdateEmail={handleUpdateContactEmail}
                   onApproveDraft={handleApproveDraft}
                   onSendMessage={handleSendContactMessage}
-                  onQuickConnectEmail={() => setQuickConnectScope("mail")}
+                  onQuickConnectEmail={() => void handleQuickConnectTrigger("mail")}
+                  browserSession={browserSession}
+                  browserBusy={browserBusy}
+                  onBrowserNavigate={(u) => void handleBrowserAction("navigate", u)}
+                  onBrowserTakeoverStart={() => void handleBrowserAction("takeover_start")}
+                  onBrowserTakeoverResume={() => void handleBrowserAction("takeover_resume")}
+                  onBrowserCloseSession={() => void handleBrowserAction("close")}
                   onClose={() => setPanelOpen(false)}
                 />
               )}

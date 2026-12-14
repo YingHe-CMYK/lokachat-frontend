@@ -1,0 +1,142 @@
+export interface BrowserActionLogItem {
+  at: string;
+  action: string;
+  detail: string;
+}
+
+export interface CloudBrowserSession {
+  session_id: string;
+  twin_id: string;
+  provider: "browserbase" | "steel" | "preview";
+  status: "running" | "needs_takeover" | "closed";
+  current_url: string;
+  live_view_url: string | null;
+  needs_takeover_reason: string | null;
+  error: string | null;
+  started_at: string;
+  action_log: BrowserActionLogItem[];
+}
+
+export interface AgentTraceStep {
+  id: string;
+  tool: string;
+  title: string;
+  status: "running" | "done" | "needs_takeover";
+}
+
+export interface AgentRunResult {
+  id: string;
+  prompt: string;
+  steps: AgentTraceStep[];
+  answer: string;
+  running: boolean;
+}
+
+async function authHeaders(getToken?: () => Promise<string | null>): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (getToken) {
+    const tok = await getToken().catch(() => null);
+    if (tok && tok !== "via-proxy") {
+      headers.Authorization = `Bearer ${tok}`;
+    }
+  }
+  return headers;
+}
+
+export function isAutonomousAgentIntent(text: string): boolean {
+  return /(浏览器|打开|登录|登陆|领英|linkedin|推特|twitter|x\.com|发私信|私信|dm\s|browse|open\s+http|https?:\/\/)/i.test(
+    text,
+  );
+}
+
+export function createAgentApi(twinId: string, getToken?: () => Promise<string | null>) {
+  const base = `/api/twin/v1/twins/${encodeURIComponent(twinId)}`;
+
+  return {
+    async startBrowser(url = "https://www.linkedin.com/feed/"): Promise<CloudBrowserSession> {
+      const res = await fetch(`${base}/browser/session`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ url }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { session: CloudBrowserSession };
+      return data.session;
+    },
+
+    async browserAction(
+      action: "navigate" | "takeover_start" | "takeover_resume" | "prepare_dm" | "close",
+      opts?: { url?: string; text?: string; reason?: string },
+    ): Promise<CloudBrowserSession> {
+      const res = await fetch(`${base}/browser/action`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ action, ...opts }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { session: CloudBrowserSession };
+      return data.session;
+    },
+
+    async closeBrowser(): Promise<void> {
+      await fetch(`${base}/browser/session`, {
+        method: "DELETE",
+        headers: await authHeaders(getToken),
+      }).catch(() => undefined);
+    },
+
+    async startOneClickOAuth(scope: string): Promise<{ configured: boolean; provider: string; url: string | null; error?: string | null }> {
+      const res = await fetch(`${base}/oauth/${encodeURIComponent(scope)}/connect`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ return_origin: location.origin }),
+      });
+      if (!res.ok) return { configured: false, provider: "none", url: null };
+      return (await res.json()) as { configured: boolean; provider: string; url: string | null; error?: string | null };
+    },
+
+    async runAgentStream(
+      prompt: string,
+      handlers: {
+        onStep: (step: AgentTraceStep) => void;
+        onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
+        onAnswer: (text: string) => void;
+      },
+    ): Promise<void> {
+      const res = await fetch(`${base}/agent/run`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ prompt }),
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let currentEvent = "message";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          if (line.startsWith("event:")) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            try {
+              const payload = JSON.parse(line.slice(5).trim());
+              if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
+              else if (currentEvent === "workspace") handlers.onWorkspace(payload);
+              else if (currentEvent === "answer") handlers.onAnswer(String(payload.text || ""));
+            } catch {
+              // ignore malformed chunk
+            }
+          }
+        }
+      }
+    },
+  };
+}

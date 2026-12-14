@@ -19,7 +19,10 @@ import {
   type ScheduleCadence,
 } from "./peopleApi";
 
-export type PeoplePanelView = "plan" | "results" | "lists" | "schedules" | "contact";
+import CloudBrowserPanel from "./CloudBrowserPanel";
+import type { CloudBrowserSession } from "./agentApi";
+
+export type PeoplePanelView = "plan" | "results" | "lists" | "schedules" | "contact" | "browser";
 
 function initials(name: string) {
   return name
@@ -75,6 +78,12 @@ export default function PeoplePanel({
   onApproveDraft,
   onSendMessage,
   onQuickConnectEmail,
+  browserSession,
+  browserBusy,
+  onBrowserNavigate,
+  onBrowserTakeoverStart,
+  onBrowserTakeoverResume,
+  onBrowserCloseSession,
   onClose,
 }: {
   view: PeoplePanelView;
@@ -104,6 +113,12 @@ export default function PeoplePanel({
   onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
   onSendMessage: (contactId: string, text: string, mode?: OutreachSendMode) => void;
   onQuickConnectEmail?: () => void;
+  browserSession?: CloudBrowserSession | null;
+  browserBusy?: boolean;
+  onBrowserNavigate?: (url: string) => void;
+  onBrowserTakeoverStart?: () => void;
+  onBrowserTakeoverResume?: () => void;
+  onBrowserCloseSession?: () => void;
   onClose: () => void;
 }) {
   const [listFilter, setListFilter] = useState<"all" | AudienceKind>("all");
@@ -207,13 +222,15 @@ export default function PeoplePanel({
   };
 
   const title =
-    view === "plan"
-      ? tr("找人条件", "Search criteria")
-      : view === "results"
-        ? tr("找人结果", "People found")
-        : view === "lists"
-          ? tr("精选名单", "People lists")
-          : activeContact?.person.name ?? tr("联系人详情", "Contact");
+    view === "browser"
+      ? tr("分身的电脑 · 云端浏览器", "Twin's Computer")
+      : view === "plan"
+        ? tr("找人条件", "Search criteria")
+        : view === "results"
+          ? tr("找人结果", "People found")
+          : view === "lists"
+            ? tr("精选名单", "People lists")
+            : activeContact?.person.name ?? tr("联系人详情", "Contact");
 
   return (
     <aside
@@ -267,6 +284,17 @@ export default function PeoplePanel({
       </div>
 
       <div className="tv2-panel-body">
+        {view === "browser" && (
+          <CloudBrowserPanel
+            session={browserSession ?? null}
+            busy={Boolean(browserBusy)}
+            onNavigate={(url) => onBrowserNavigate?.(url)}
+            onTakeoverStart={() => onBrowserTakeoverStart?.()}
+            onTakeoverResume={() => onBrowserTakeoverResume?.()}
+            onCloseSession={() => onBrowserCloseSession?.()}
+          />
+        )}
+
         {view === "plan" && draftPlan && (
           <div className="tv2-plan-card">
             <div className="tv2-plan-block">

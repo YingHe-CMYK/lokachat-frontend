@@ -9,6 +9,7 @@ import type { LiveSearchResult } from "./peopleApi";
 import { appDisplayName, type EcoApp } from "./ecoApps";
 import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
+import { isAutonomousAgentIntent, type AgentRunResult } from "./agentApi";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -22,12 +23,15 @@ export default function ChatWorkspace({
   latestSearch,
   panelOpen,
   activeApp,
+  agentRuns,
   mailConnected,
   gitConnected,
   showAuthNudge,
   onDismissAuthNudge,
   onQuickConnect,
   onExitApp,
+  onRunAgent,
+  onOpenCloudBrowser,
   onSay,
   onOpenSettings,
   onInspectRecall,
@@ -45,12 +49,15 @@ export default function ChatWorkspace({
   latestSearch: LiveSearchResult | null;
   panelOpen: boolean;
   activeApp: EcoApp | null;
+  agentRuns: AgentRunResult[];
   mailConnected: boolean;
   gitConnected: boolean;
   showAuthNudge: boolean;
   onDismissAuthNudge: () => void;
   onQuickConnect: (scope: QuickConnectScope) => void;
   onExitApp: () => void;
+  onRunAgent: (prompt: string) => void;
+  onOpenCloudBrowser: () => void;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
   onInspectRecall: (nodeIds: string[]) => void;
@@ -236,6 +243,10 @@ export default function ChatWorkspace({
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
+    if (isAutonomousAgentIntent(text)) {
+      onRunAgent(text);
+      return;
+    }
     const peopleKind = detectPeopleIntent(text);
     if (peopleKind) {
       onPeopleSearch(text, peopleKind);
@@ -305,6 +316,18 @@ export default function ChatWorkspace({
               <path d="M8.2 3.7h-3a1.7 1.7 0 0 0-1.7 1.9c.9 8 6.9 14 14.9 14.9a1.7 1.7 0 0 0 1.9-1.7v-3l-5-2-1.5 2a11.3 11.3 0 0 1-5.6-5.6l2-1.5z" />
             </svg>
             <span>{inCall ? tr("结束通话", "Hang up") : tr("语音通话", "Voice call")}</span>
+          </button>
+          <button
+            type="button"
+            className="tv2-tool-btn"
+            onClick={onOpenCloudBrowser}
+            title={tr("打开分身的云端浏览器（支持接管登录 X / LinkedIn）", "Open Twin's Cloud Browser (takeover login for X / LinkedIn)")}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4" width="19" height="14" rx="2.5" />
+              <path d="M8 21h8M12 18v3" />
+            </svg>
+            <span>{tr("云端浏览器", "Cloud Browser")}</span>
           </button>
           <button
             type="button"
@@ -443,6 +466,40 @@ export default function ChatWorkspace({
             </div>
           </>
         )}
+        {agentRuns.map((run) => (
+          <React.Fragment key={run.id}>
+            <div className="tv2-msg mine">
+              <div className="tv2-bubble">{run.prompt}</div>
+            </div>
+            <div className="tv2-msg">
+              <div className="tv2-agent-trace-card">
+                <div className="tv2-agent-trace-head">
+                  <span className="tv2-proactive-auth-badge">
+                    <i />
+                    {run.running
+                      ? tr("分身正在自主执行任务…", "Twin executing tools…")
+                      : tr(`已完成 ${run.steps.length} 步自主执行`, `Completed ${run.steps.length} agent steps`)}
+                  </span>
+                  <button type="button" className="tv2-inline-link" onClick={onOpenCloudBrowser}>
+                    {tr("查看工作台 →", "Live view →")}
+                  </button>
+                </div>
+                <div className="tv2-agent-step-list">
+                  {run.steps.map((st) => (
+                    <div key={st.id} className={`tv2-agent-step ${st.status}`}>
+                      <span className="tv2-agent-step-icon">
+                        {st.status === "done" ? "✓" : st.status === "needs_takeover" ? "✋" : "◌"}
+                      </span>
+                      <span>{st.title}</span>
+                    </div>
+                  ))}
+                </div>
+                {run.answer && <div className="tv2-agent-answer">{run.answer}</div>}
+              </div>
+            </div>
+          </React.Fragment>
+        ))}
+
         {!activeApp && showAuthNudge && (!mailConnected || !gitConnected) && (
           <div className="tv2-msg">
             <ProactiveAuthCard
