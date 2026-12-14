@@ -48,6 +48,11 @@ import {
   type CloudBrowserSession,
 } from "./agentApi";
 import {
+  createProactiveApi,
+  type ProactiveFollowup,
+  type ProactiveSettings,
+} from "./proactiveApi";
+import {
   INITIAL_CONTACTS,
   runPeopleSearch,
   type AudienceKind,
@@ -258,6 +263,22 @@ export default function TwinScreen() {
     () => (twinId ? createAgentApi(twinId, getToken) : null),
     [twinId, getToken],
   );
+  const proactiveApi = useMemo(
+    () => (twinId ? createProactiveApi(twinId, getToken) : null),
+    [twinId, getToken],
+  );
+  const [proactiveSettings, setProactiveSettings] = useState<ProactiveSettings | null>(null);
+  const [followups, setFollowups] = useState<ProactiveFollowup[]>([]);
+  const refreshProactive = useCallback(async () => {
+    if (!proactiveApi) return;
+    try {
+      const st = await proactiveApi.status();
+      setProactiveSettings(st.settings);
+      setFollowups(st.followups);
+    } catch {
+      /* ignore when offline */
+    }
+  }, [proactiveApi]);
   const [tab, setTab] = useState<Tab>("sea");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -269,6 +290,19 @@ export default function TwinScreen() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const reading = jobs.some((j) => j.status === "reading");
   const push = useTwinPush(phase === "thread" ? twinId : null, getToken);
+
+  useEffect(() => {
+    if (phase === "thread" && twinId) {
+      void refreshProactive();
+    }
+  }, [phase, twinId, refreshProactive]);
+
+  // Whenever a proactive push arrives over WebSocket, reload the live chat thread & follow-ups
+  useEffect(() => {
+    if (!push.latestEvent || !twinId) return;
+    client.messages(twinId).then(setThread).catch(() => undefined);
+    void refreshProactive();
+  }, [push.latestEvent?.id, twinId, client, refreshProactive]);
 
 
   const load = useCallback(async (id: string) => {
@@ -1235,6 +1269,12 @@ export default function TwinScreen() {
                 panelOpen={panelOpen}
                 activeApp={activeApp}
                 agentRuns={agentRuns}
+                followups={followups}
+                onPatchFollowup={async (fid, patch) => {
+                  if (!proactiveApi) return;
+                  await proactiveApi.patchFollowup(fid, patch).catch(() => undefined);
+                  await refreshProactive();
+                }}
                 mailConnected={mailConnected}
                 gitConnected={gitConnected}
                 showAuthNudge={!authNudgeDismissed}
@@ -1243,7 +1283,15 @@ export default function TwinScreen() {
                 onExitApp={() => setActiveAppId(null)}
                 onRunAgent={(p) => void handleRunAgent(p)}
                 onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
-                onSay={say}
+                onSay={(text, opts) => {
+                  say(text, {
+                    ...opts,
+                    onReplyReady: (reply) => {
+                      opts?.onReplyReady?.(reply);
+                      void refreshProactive();
+                    },
+                  });
+                }}
                 onOpenSettings={() => {
                   setSection("settings");
                   if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
@@ -1351,6 +1399,20 @@ export default function TwinScreen() {
               grants={grants}
               busy={busy}
               push={push}
+              proactiveSettings={proactiveSettings}
+              onUpdateProactiveSettings={async (patch) => {
+                if (!proactiveApi) return;
+                const next = await proactiveApi.updateSettings(patch);
+                setProactiveSettings(next);
+              }}
+              onTriggerBrief={async (kind) => {
+                if (!proactiveApi || !twinId) return;
+                await proactiveApi.triggerBrief(kind);
+                const nextThread = await client.messages(twinId).catch(() => null);
+                if (nextThread) setThread(nextThread);
+                await refreshProactive();
+                setSection("chat");
+              }}
               onOneClickOAuth={async (scope) => {
                 if (!agentApi) return null;
                 const res = await agentApi.startOneClickOAuth(scope).catch(() => null);
@@ -1421,7 +1483,12 @@ export default function TwinScreen() {
                 type="button"
                 className="tv2-btn primary"
                 onClick={() => {
-                  setSection("contacts");
+                  const et = push.latestEvent?.event_type || "";
+                  if (et === "morning_brief" || et === "evening_brief" || et === "followup_due") {
+                    setSection("chat");
+                  } else {
+                    setSection("contacts");
+                  }
                   push.dismissEvent();
                 }}
               >

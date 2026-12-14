@@ -10,6 +10,7 @@ import { appDisplayName, type EcoApp } from "./ecoApps";
 import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
 import { isAutonomousAgentIntent, type AgentRunResult } from "./agentApi";
+import type { ProactiveFollowup } from "./proactiveApi";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -24,6 +25,8 @@ export default function ChatWorkspace({
   panelOpen,
   activeApp,
   agentRuns,
+  followups,
+  onPatchFollowup,
   mailConnected,
   gitConnected,
   showAuthNudge,
@@ -50,6 +53,8 @@ export default function ChatWorkspace({
   panelOpen: boolean;
   activeApp: EcoApp | null;
   agentRuns: AgentRunResult[];
+  followups: ProactiveFollowup[];
+  onPatchFollowup: (id: string, patch: { status?: "done" | "dismissed"; snooze_minutes?: number }) => void;
   mailConnected: boolean;
   gitConnected: boolean;
   showAuthNudge: boolean;
@@ -70,6 +75,7 @@ export default function ChatWorkspace({
   const [recallIds, setRecallIds] = useState<string[]>([]);
   const [voiceHint, setVoiceHint] = useState("");
   const [activeCatId, setActiveCatId] = useState<string>("");
+  const [followupsOpen, setFollowupsOpen] = useState(false);
 
   useEffect(() => {
     if (activeApp && activeApp.categories.length > 0) {
@@ -282,7 +288,7 @@ export default function ChatWorkspace({
     <div className="tv2-chat-page">
       <div className="tv2-chat-topbar">
         <div className="tv2-chat-top-spacer">
-          {activeApp && (
+          {activeApp ? (
             <div className="tv2-app-stage-bar">
               <EcoAppGlyph app={activeApp} size={22} />
               <strong>{appDisplayName(activeApp)}</strong>
@@ -302,7 +308,17 @@ export default function ChatWorkspace({
                 {tr("退出应用", "Exit app")}
               </button>
             </div>
-          )}
+          ) : followups.length > 0 ? (
+            <button
+              type="button"
+              className={`tv2-tool-btn${followupsOpen ? " on" : ""}`}
+              onClick={() => setFollowupsOpen((v) => !v)}
+            >
+              <span>
+                {tr(`📌 待跟进 · ${followups.length}`, `📌 Follow-ups · ${followups.length}`)}
+              </span>
+            </button>
+          ) : null}
         </div>
         <div className="tv2-header-tools" role="group" aria-label={tr("快捷工具", "Twin shortcuts")}>
           <button
@@ -319,6 +335,61 @@ export default function ChatWorkspace({
           </button>
         </div>
       </div>
+
+      {!activeApp && followupsOpen && followups.length > 0 && (
+        <div
+          className="tv2-card"
+          style={{
+            margin: "0 20px 10px",
+            padding: "12px 14px",
+            display: "grid",
+            gap: 8,
+          }}
+        >
+          {followups.slice(0, 6).map((f) => (
+            <div
+              key={f.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                fontSize: 13,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ display: "block", fontWeight: 540 }}>{f.title}</strong>
+                <span className="t-muted" style={{ fontSize: 11.5 }}>
+                  {new Date(f.due_at).toLocaleString([], {
+                    month: "numeric",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="tv2-btn"
+                  style={{ padding: "4px 9px", fontSize: 12 }}
+                  onClick={() => onPatchFollowup(f.id, { snooze_minutes: 60 })}
+                >
+                  {tr("+1h", "+1h")}
+                </button>
+                <button
+                  type="button"
+                  className="tv2-btn primary"
+                  style={{ padding: "4px 9px", fontSize: 12 }}
+                  onClick={() => onPatchFollowup(f.id, { status: "done" })}
+                >
+                  {tr("✓ 完成", "✓ Done")}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {activeApp ? (
         <div className="tv2-app-hero-stage" style={{ ["--app-accent" as string]: activeApp.accent }}>

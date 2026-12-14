@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import type { ConnectBody, Grants as GrantsBody, Scope } from "../api/twin";
 import type { TwinPushController } from "./useTwinPush";
+import type { ProactiveSettings } from "./proactiveApi";
 import VisitorPreview from "./VisitorPreview";
 import { lang, setLang, tr } from "../i18n";
 
@@ -17,6 +18,9 @@ export default function SettingsWorkspace({
   grants,
   busy,
   push,
+  proactiveSettings,
+  onUpdateProactiveSettings,
+  onTriggerBrief,
   onOneClickOAuth,
   onSync,
   onDisconnect,
@@ -27,6 +31,9 @@ export default function SettingsWorkspace({
   grants: GrantsBody | null;
   busy: boolean;
   push: TwinPushController;
+  proactiveSettings: ProactiveSettings | null;
+  onUpdateProactiveSettings: (patch: Partial<ProactiveSettings>) => Promise<void>;
+  onTriggerBrief: (kind: "morning" | "evening") => Promise<void>;
   onOneClickOAuth: (scope: string) => Promise<string | null>;
   onConnect: (body: ConnectBody) => Promise<void>;
   onSync: (scope: string) => void;
@@ -37,6 +44,7 @@ export default function SettingsWorkspace({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [oauthNotice, setOauthNotice] = useState("");
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [briefBusy, setBriefBusy] = useState(false);
 
   const connectedScopes: Scope[] = (grants?.may_request ?? []).filter((s) => Boolean(s.connection));
   const connectedIds = new Set(connectedScopes.map((s) => s.id));
@@ -86,11 +94,43 @@ export default function SettingsWorkspace({
           </div>
           <p className="t-muted" style={{ marginBottom: 10 }}>
             {tr(
-              "当定时找人发现新候选人、联系人回信或生态应用触发关键事件时，云端分身会主动推送通知找你。",
-              "Your cloud Twin proactively reaches out via live toast or browser push when matches appear, contacts reply, or events trigger.",
+              "参考 Today AI 节律：每天定时汇总晨间简报与晚间收束，自动追踪聊天中的跟进承诺，只在高价值变化时主动推送。",
+              "Today-style circadian rhythm: daily Morning Brief & Evening Wrap-up, automatic chat follow-up tracking, and high-value alerts only.",
             )}
           </p>
-          <div className="tv2-action-row" style={{ borderTop: 0, paddingTop: 0 }}>
+          {proactiveSettings && (
+            <div className="tv2-filter-row" style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                className={`tv2-filter-pill${proactiveSettings.morning_brief_enabled ? " on" : ""}`}
+                onClick={() =>
+                  void onUpdateProactiveSettings({
+                    morning_brief_enabled: !proactiveSettings.morning_brief_enabled,
+                  })
+                }
+              >
+                {tr(
+                  `☀️ 晨间简报 (${String(proactiveSettings.morning_hour).padStart(2, "0")}:00) · ${proactiveSettings.morning_brief_enabled ? "已开启" : "已关闭"}`,
+                  `☀️ Morning Brief (${String(proactiveSettings.morning_hour).padStart(2, "0")}:00) · ${proactiveSettings.morning_brief_enabled ? "On" : "Off"}`,
+                )}
+              </button>
+              <button
+                type="button"
+                className={`tv2-filter-pill${proactiveSettings.evening_brief_enabled ? " on" : ""}`}
+                onClick={() =>
+                  void onUpdateProactiveSettings({
+                    evening_brief_enabled: !proactiveSettings.evening_brief_enabled,
+                  })
+                }
+              >
+                {tr(
+                  `🌙 晚间收束 (${String(proactiveSettings.evening_hour).padStart(2, "0")}:00) · ${proactiveSettings.evening_brief_enabled ? "已开启" : "已关闭"}`,
+                  `🌙 Evening Wrap (${String(proactiveSettings.evening_hour).padStart(2, "0")}:00) · ${proactiveSettings.evening_brief_enabled ? "On" : "Off"}`,
+                )}
+              </button>
+            </div>
+          )}
+          <div className="tv2-action-row" style={{ borderTop: 0, paddingTop: 0, flexWrap: "wrap" }}>
             <button
               type="button"
               className={`tv2-btn${push.subscribed ? "" : " primary"}`}
@@ -104,10 +144,28 @@ export default function SettingsWorkspace({
             <button
               type="button"
               className="tv2-btn"
+              disabled={briefBusy}
+              onClick={async () => {
+                setBriefBusy(true);
+                try {
+                  const hour = new Date().getHours();
+                  await onTriggerBrief(hour >= 18 ? "evening" : "morning");
+                } finally {
+                  setBriefBusy(false);
+                }
+              }}
+            >
+              {briefBusy
+                ? tr("正在生成简报…", "Generating brief…")
+                : tr("立即生成今日简报", "Generate Today's Brief now")}
+            </button>
+            <button
+              type="button"
+              className="tv2-btn"
               disabled={push.busy}
               onClick={() => void push.sendTestPush()}
             >
-              {tr("发送测试主动推送", "Send test proactive push")}
+              {tr("测试推送", "Test push")}
             </button>
           </div>
           {push.notice && (
