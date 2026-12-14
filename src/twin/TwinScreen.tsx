@@ -1123,6 +1123,16 @@ export default function TwinScreen() {
           setAgentRuns((prev) =>
             prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
           );
+          void refreshProactive();
+          if ((!actions || actions.length === 0) && twinId) {
+            client
+              .messages(twinId)
+              .then((nextThread) => {
+                setThread(nextThread);
+                setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
+              })
+              .catch(() => undefined);
+          }
         },
       });
     } catch {
