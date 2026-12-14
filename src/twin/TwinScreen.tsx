@@ -1120,6 +1120,12 @@ export default function TwinScreen() {
             setBrowserSession(payload.session);
             setPanelView("browser");
             setPanelOpen(true);
+          } else if (payload.mode === "contact" && (payload as any).contact) {
+            const c = (payload as any).contact as ContactRecord;
+            setContacts((prev) => [c, ...prev.filter((x) => x.id !== c.id)]);
+            setActiveContactId(c.id);
+            setPanelView("contact");
+            setPanelOpen(true);
           }
         },
         onAnswer: (text, actions) => {
