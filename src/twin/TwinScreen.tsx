@@ -1391,6 +1391,12 @@ export default function TwinScreen() {
                     }
                   }}
                   onAddContact={handleAddContact}
+                  onBatchAddContacts={async (people, goal) => {
+                    for (const p of people) {
+                      handleAddContact(p, goal);
+                    }
+                    setSection("contacts");
+                  }}
                   onToggleTakeOver={handleToggleTakeOver}
                   onUpdateEmail={handleUpdateContactEmail}
                   onApproveDraft={handleApproveDraft}
@@ -1450,6 +1456,39 @@ export default function TwinScreen() {
               twinId={twinId}
               push={push}
               proactiveSettings={proactiveSettings}
+              connectedScopes={(() => {
+                const out: Record<string, string> = {};
+                for (const s of grants?.may_request ?? []) {
+                  if (s.connection) {
+                    out[s.id] = s.connection.account || tr("已连接", "Connected");
+                  }
+                }
+                if (outreachChannels?.email?.configured && !out.mail) {
+                  out.mail = outreachChannels.email.from_email || tr("已连接", "Connected");
+                }
+                return out;
+              })()}
+              onStartOAuth={async (scope) => {
+                if (!agentApi) return;
+                const res = await agentApi.startOneClickOAuth(scope).catch(() => null);
+                if (res?.configured && res.url) {
+                  window.location.href = res.url;
+                  return;
+                }
+                setError(
+                  tr(
+                    "该平台的一键 OAuth 密钥尚未配置，请检查服务器 twin.env。",
+                    "OAuth credentials for this app are not configured yet.",
+                  ),
+                );
+              }}
+              onUploadFiles={async (files) => {
+                await upload("docs", files.length === 1 ? files[0].name : `${files.length} files`, files);
+              }}
+              onOpenCloudBrowser={() => {
+                setSection("chat");
+                void handleOpenCloudBrowser();
+              }}
               onUpdateProactiveSettings={async (patch) => {
                 if (!proactiveApi) return;
                 const next = await proactiveApi.updateSettings(patch);

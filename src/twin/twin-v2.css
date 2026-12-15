@@ -4421,6 +4421,27 @@
   color: #ffffff;
 }
 
+.tv2-root .tv2-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 2px;
+}
+
+.tv2-root .tv2-person-check {
+  width: 15px;
+  height: 15px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+  flex: none;
+}
+
+.tv2-root .tv2-person-card.selected {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(59, 130, 246, 0.08);
+}
+
 @media (max-width: 640px) {
   .tv2-ob-grid { grid-template-columns: 1fr; }
   .tv2-ob-shell { padding: 24px 18px; margin: 12px; }

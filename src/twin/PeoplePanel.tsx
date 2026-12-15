@@ -73,6 +73,7 @@ export default function PeoplePanel({
   onDeleteSchedule,
   onSelectContact,
   onAddContact,
+  onBatchAddContacts,
   onToggleTakeOver,
   onUpdateEmail,
   onApproveDraft,
@@ -109,6 +110,7 @@ export default function PeoplePanel({
   onDeleteSchedule: (scheduleId: string) => void;
   onSelectContact: (contactId: string) => void;
   onAddContact: (person: EnrichedCandidate | PersonCandidate, goal?: string) => void;
+  onBatchAddContacts?: (people: (EnrichedCandidate | PersonCandidate)[], goal?: string) => Promise<void>;
   onToggleTakeOver: (contactId: string) => void;
   onUpdateEmail: (contactId: string, email: string) => void;
   onApproveDraft: (contactId: string, msgId: string, mode?: OutreachSendMode) => void;
@@ -127,6 +129,8 @@ export default function PeoplePanel({
   const [listQuery, setListQuery] = useState("");
   const [replyDraft, setReplyDraft] = useState("");
   const [widened, setWidened] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [newCritText, setNewCritText] = useState("");
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
@@ -511,13 +515,74 @@ export default function PeoplePanel({
               </div>
             </div>
 
+            <div className="tv2-batch-bar">
+              {(() => {
+                const selectable = search.matches.filter((p) => !contactByPersonId.has(p.id));
+                const validSelected = selectedIds.filter((id) => selectable.some((p) => p.id === id));
+                const allSelected = selectable.length > 0 && validSelected.length === selectable.length;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className="tv2-inline-link"
+                      disabled={selectable.length === 0}
+                      onClick={() =>
+                        setSelectedIds(allSelected ? [] : selectable.map((p) => p.id))
+                      }
+                    >
+                      {allSelected
+                        ? tr("取消全选", "Clear selection")
+                        : tr(`全选未添加 (${selectable.length})`, `Select all (${selectable.length})`)}
+                    </button>
+                    {validSelected.length > 0 && onBatchAddContacts && (
+                      <button
+                        type="button"
+                        className="tv2-btn primary"
+                        style={{ padding: "5px 12px", fontSize: 12 }}
+                        disabled={batchBusy}
+                        onClick={async () => {
+                          const targets = selectable.filter((p) => validSelected.includes(p.id));
+                          if (!targets.length) return;
+                          setBatchBusy(true);
+                          try {
+                            await onBatchAddContacts(targets, search.query);
+                            setSelectedIds([]);
+                          } finally {
+                            setBatchBusy(false);
+                          }
+                        }}
+                      >
+                        {batchBusy
+                          ? tr("正在批量加入…", "Adding…")
+                          : tr(`✨ 批量加入并草拟外联 (${validSelected.length})`, `✨ Add & draft (${validSelected.length})`)}
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
             <div className="tv2-people-list">
               {search.matches.map((p) => {
                 const existing = contactByPersonId.get(p.id);
+                const checked = !existing && selectedIds.includes(p.id);
                 return (
-                  <article key={p.id} className="tv2-person-card">
+                  <article key={p.id} className={`tv2-person-card${checked ? " selected" : ""}`}>
                     <div className="tv2-person-top">
                       <div className="tv2-person-id">
+                        {!existing && (
+                          <input
+                            type="checkbox"
+                            className="tv2-person-check"
+                            checked={checked}
+                            aria-label={tr(`选择 ${p.name}`, `Select ${p.name}`)}
+                            onChange={(e) => {
+                              setSelectedIds((prev) =>
+                                e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id),
+                              );
+                            }}
+                          />
+                        )}
                         <span className="tv2-avatar-pill">{initials(p.name)}</span>
                         <div style={{ minWidth: 0 }}>
                           <strong>{p.name}</strong>
