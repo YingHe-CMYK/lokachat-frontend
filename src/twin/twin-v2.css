@@ -5699,6 +5699,54 @@
   color: #334155 !important;
 }
 
+/* ═══════════ Overview Drawer, Visitor Preview, and Shared .t-* Cards (Light Theme) ═══════════ */
+.tv2-root .t-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+.tv2-root aside.t-drawer {
+  background: #ffffff;
+  border-left: 1px solid rgba(15, 23, 42, 0.1);
+  color: #111827;
+  box-shadow: -18px 0 48px rgba(15, 23, 42, 0.14);
+}
+
+.tv2-root section.t-card,
+.tv2-root section.t-settings-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #111827;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+}
+
+.tv2-root .t-chip.accent {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.22);
+}
+
+.tv2-root .t-visitor-form input {
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  color: #0f172a;
+}
+
+.tv2-root .t-visitor-form input::placeholder {
+  color: #94a3b8;
+}
+
+.tv2-root .t-visitor-form button,
+.tv2-root form.t-visitor-form button {
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  color: #ffffff;
+}
+
+.tv2-root .t-visitor-form button:hover:not(:disabled),
+.tv2-root form.t-visitor-form button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
 @media (max-width: 640px) {
   .tv2-ob-grid { grid-template-columns: 1fr; }
   .tv2-ob-shell { padding: 24px 18px; margin: 12px; }

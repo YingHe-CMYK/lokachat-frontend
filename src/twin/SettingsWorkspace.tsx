@@ -239,7 +239,7 @@ export default function SettingsWorkspace({
             </button>
           </div>
           {push.notice && (
-            <p className="t-muted" style={{ marginTop: 8, color: "#a7f3d0" }}>{push.notice}</p>
+            <p className="t-muted" style={{ marginTop: 8, color: "#047857", fontWeight: 500 }}>{push.notice}</p>
           )}
         </section>
 
