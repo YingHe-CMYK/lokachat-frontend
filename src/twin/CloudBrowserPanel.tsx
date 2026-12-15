@@ -55,12 +55,6 @@ export default function CloudBrowserPanel({
             {tr("前往", "Go")}
           </button>
         </form>
-
-        <div className="tv2-browser-quick-links" style={{ justifyContent: "flex-end" }}>
-          <span className="tv2-provider-chip">
-            {providerBadge}
-          </span>
-        </div>
       </div>
 
       {isTakeover && (
