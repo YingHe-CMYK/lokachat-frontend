@@ -95,17 +95,24 @@ export default function ChatWorkspace({
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activatePeopleMode = async () => {
-    const next = !peopleGuideOpen;
+  const activatePeopleMode = async (autoFillFirst = false) => {
+    const next = autoFillFirst ? true : !peopleGuideOpen;
     setPeopleGuideOpen(next);
     inputRef.current?.focus();
-    if (next && peopleSuggestions.length === 0 && !suggestLoading) {
-      setSuggestLoading(true);
-      try {
-        const list = await onFetchPeopleSuggestions();
-        if (list.length > 0) setPeopleSuggestions(list);
-      } finally {
-        setSuggestLoading(false);
+    if (next) {
+      let list = peopleSuggestions;
+      if (list.length === 0 && !suggestLoading) {
+        setSuggestLoading(true);
+        try {
+          list = await onFetchPeopleSuggestions();
+          if (list.length > 0) setPeopleSuggestions(list);
+        } finally {
+          setSuggestLoading(false);
+        }
+      }
+      if (autoFillFirst && list[0]) {
+        setDraft(list[0]);
+        inputRef.current?.focus();
       }
     }
   };
@@ -713,10 +720,7 @@ export default function ChatWorkspace({
                   type="button"
                   className="tv2-starter-item"
                   disabled={busy}
-                  onClick={() => {
-                    if (!peopleGuideOpen) void activatePeopleMode();
-                    else inputRef.current?.focus();
-                  }}
+                  onClick={() => void activatePeopleMode(true)}
                 >
                   <span className="tv2-starter-ico" aria-hidden="true">🔍</span>
                   <span className="tv2-starter-copy">

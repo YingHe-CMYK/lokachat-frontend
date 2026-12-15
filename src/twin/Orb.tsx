@@ -192,6 +192,7 @@ export default function Orb({
   liveRef.current = { mode, level, theme };
 
   useEffect(() => {
+    if (theme === "light") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -460,7 +461,45 @@ export default function Orb({
       ringMat2.dispose();
       renderer.dispose();
     };
-  }, []);
+  }, [theme]);
+
+  if (theme === "light") {
+    const scale = mode === "speak" ? 1 + Math.min(0.1, (level ?? 0.35) * 0.12) : 1;
+    return (
+      <div
+        className={`tv2-cute-orb ${mode}${className ? ` ${className}` : ""}`}
+        style={{ transform: `scale(${scale.toFixed(3)})` }}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 100 100" width="100%" height="100%" fill="none">
+          <defs>
+            <radialGradient id="lokaOrbBody" cx="34%" cy="28%" r="72%">
+              <stop offset="0%" stopColor="#e0f2fe" />
+              <stop offset="32%" stopColor="#60a5fa" />
+              <stop offset="72%" stopColor="#3b82f6" />
+              <stop offset="100%" stopColor="#312e81" />
+            </radialGradient>
+            <radialGradient id="lokaOrbShine" cx="32%" cy="22%" r="40%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.88" />
+              <stop offset="60%" stopColor="#ffffff" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="lokaOrbRim" cx="65%" cy="82%" r="55%">
+              <stop offset="0%" stopColor="#a5b4fc" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="50" cy="50" r="46" fill="url(#lokaOrbBody)" />
+          <circle cx="50" cy="50" r="46" fill="url(#lokaOrbRim)" />
+          <ellipse cx="38" cy="27" rx="22" ry="13" fill="url(#lokaOrbShine)" transform="rotate(-16 38 27)" />
+          <g className="tv2-cute-eyes">
+            <rect className="tv2-cute-eye" x="33" y="42" width="10" height="15" rx="5" fill="#ffffff" />
+            <rect className="tv2-cute-eye" x="57" y="42" width="10" height="15" rx="5" fill="#ffffff" />
+          </g>
+        </svg>
+      </div>
+    );
+  }
 
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }

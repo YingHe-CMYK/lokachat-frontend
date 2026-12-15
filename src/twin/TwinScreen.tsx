@@ -240,6 +240,8 @@ export default function TwinScreen() {
   );
   const [browserExpanded, setBrowserExpanded] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string>("main");
+  const activeSessionRef = useRef<string>("main");
+  activeSessionRef.current = activeSessionId;
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [browserSession, setBrowserSession] = useState<CloudBrowserSession | null>(() =>
     new URLSearchParams(location.search).get("panel") === "browser"
@@ -305,10 +307,10 @@ export default function TwinScreen() {
     }
   }, [phase, twinId, refreshProactive]);
 
-  // Whenever a proactive push arrives over WebSocket, reload the live chat thread & follow-ups
+  // Whenever a proactive push arrives over WebSocket, reload the active chat thread & follow-ups
   useEffect(() => {
     if (!push.latestEvent || !twinId) return;
-    client.messages(twinId).then(setThread).catch(() => undefined);
+    client.messages(twinId, undefined, activeSessionRef.current).then(setThread).catch(() => undefined);
     void refreshProactive();
   }, [push.latestEvent?.id, twinId, client, refreshProactive]);
 
@@ -316,7 +318,15 @@ export default function TwinScreen() {
   const refreshSessions = useCallback(async (id: string) => {
     try {
       const res = await client.sessions(id);
-      setSessions(res.sessions ?? []);
+      const remote = res.sessions ?? [];
+      setSessions((prev) => {
+        const curId = activeSessionRef.current;
+        if (curId && curId !== "main" && !remote.some((s) => s.id === curId)) {
+          const existing = prev.find((s) => s.id === curId);
+          if (existing) return [remote[0], existing, ...remote.slice(1)].filter(Boolean);
+        }
+        return remote;
+      });
     } catch {
       /* ignore when offline */
     }
@@ -1202,13 +1212,17 @@ export default function TwinScreen() {
             opts?.onReplyReady?.(text);
             void refreshProactive();
             if ((!actions || actions.length === 0) && twinId) {
-              client
-                .messages(twinId, undefined, currentSid)
-                .then((nextThread) => {
-                  setThread(nextThread);
-                  setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
-                })
-                .catch(() => undefined);
+              if (activeSessionRef.current === currentSid) {
+                client
+                  .messages(twinId, undefined, currentSid)
+                  .then((nextThread) => {
+                    if (activeSessionRef.current === currentSid) {
+                      setThread(nextThread);
+                      setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
+                    }
+                  })
+                  .catch(() => undefined);
+              }
               void refreshSessions(twinId);
             }
           },
@@ -1416,10 +1430,20 @@ export default function TwinScreen() {
                   return res?.suggestions ?? [];
                 }}
                 onTriggerBrief={async () => {
-                  if (!proactiveApi || !twinId) return;
+                  if (!twinId) return;
+                  if (activeSessionRef.current !== "main") {
+                    void handleRunAgent(
+                      tr(
+                        "帮我整合今天的邮件、日程与待跟进事项，生成一份今日简报。",
+                        "Combine my emails, calendar, and follow-ups into Today's Brief.",
+                      ),
+                    );
+                    return;
+                  }
+                  if (!proactiveApi) return;
                   await proactiveApi.triggerBrief("morning");
-                  const nextThread = await client.messages(twinId, undefined, activeSessionId).catch(() => null);
-                  if (nextThread) setThread(nextThread);
+                  const nextThread = await client.messages(twinId, undefined, "main").catch(() => null);
+                  if (nextThread && activeSessionRef.current === "main") setThread(nextThread);
                   await refreshProactive();
                 }}
                 onOpenCloudBrowser={(u) => void handleOpenCloudBrowser(u)}
@@ -1540,14 +1564,12 @@ export default function TwinScreen() {
             </div>
           )}
           {section === "memory" && (
-            <div className="tv2-memory-immersive">
-              <MemoryWorkspace
-                twinId={twinId}
-                onOpenOverview={() => setOverviewOpen(true)}
-                recallFocus={recallFocus}
-                onClearRecallFocus={() => setRecallFocus(null)}
-              />
-            </div>
+            <MemoryWorkspace
+              twinId={twinId}
+              onOpenOverview={() => setOverviewOpen(true)}
+              recallFocus={recallFocus}
+              onClearRecallFocus={() => setRecallFocus(null)}
+            />
           )}
           {section === "contacts" && (
             <ContactsWorkspace

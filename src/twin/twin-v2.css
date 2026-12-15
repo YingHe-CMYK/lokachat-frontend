@@ -5405,6 +5405,300 @@
   color: #eef3fc;
 }
 
+/* ═══════════ Cute Glowing-Eyes Orb (Light Theme) ═══════════ */
+.tv2-cute-orb {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  filter: drop-shadow(0 6px 14px rgba(59, 130, 246, 0.28));
+  transition: transform 0.22s ease;
+  animation: tv2OrbFloat 4.2s ease-in-out infinite;
+}
+
+.tv2-cute-orb.think {
+  filter: drop-shadow(0 6px 18px rgba(79, 70, 229, 0.42));
+  animation: tv2OrbThink 1.8s ease-in-out infinite;
+}
+
+.tv2-cute-orb.speak {
+  filter: drop-shadow(0 6px 18px rgba(37, 99, 235, 0.44));
+}
+
+.tv2-cute-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tv2EyeBlink 4.6s ease-in-out infinite;
+}
+
+.tv2-cute-orb.think .tv2-cute-eyes {
+  animation: tv2EyesLook 2.2s ease-in-out infinite;
+}
+
+@keyframes tv2OrbFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes tv2OrbThink {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes tv2EyeBlink {
+  0%, 44%, 48%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.12); }
+}
+
+@keyframes tv2EyesLook {
+  0%, 100% { transform: translate(0, 0); }
+  35% { transform: translate(2.5px, -2px); }
+  70% { transform: translate(-2.5px, -1.5px); }
+}
+
+/* ═══════════ ContactsWorkspace Full Light Theme ═══════════ */
+.tv2-root .tv2-filter-pill {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #475569 !important;
+  font-weight: 500;
+}
+
+.tv2-root .tv2-filter-pill:hover {
+  background: #f8fafc !important;
+  border-color: rgba(37, 99, 235, 0.32) !important;
+  color: #1e293b !important;
+}
+
+.tv2-root .tv2-filter-pill.on {
+  background: #eff6ff !important;
+  border-color: rgba(37, 99, 235, 0.45) !important;
+  color: #1d4ed8 !important;
+  font-weight: 600;
+}
+
+.tv2-root .tv2-avatar-pill {
+  background: linear-gradient(135deg, #dbeafe, #e0e7ff) !important;
+  color: #1e40af !important;
+  border: 1px solid rgba(37, 99, 235, 0.16) !important;
+  font-weight: 700;
+}
+
+.tv2-root .tv2-contact-row {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  color: #1e293b !important;
+}
+
+.tv2-root .tv2-contact-row:hover {
+  background: #f8fafc !important;
+  border-color: rgba(37, 99, 235, 0.22) !important;
+}
+
+.tv2-root .tv2-contact-row.active {
+  background: #eff6ff !important;
+  border-color: rgba(37, 99, 235, 0.35) !important;
+}
+
+.tv2-root .tv2-contact-row-sub,
+.tv2-root .tv2-contact-row-preview {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-status-tag {
+  background: #f1f5f9 !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  color: #334155 !important;
+}
+
+.tv2-root .tv2-status-tag.draft {
+  background: #eff6ff !important;
+  border-color: rgba(37, 99, 235, 0.25) !important;
+  color: #1d4ed8 !important;
+}
+
+.tv2-root .tv2-status-tag.replied {
+  background: #ecfdf5 !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+  color: #047857 !important;
+}
+
+.tv2-root .tv2-status-tag.waiting {
+  background: #fefce8 !important;
+  border-color: rgba(217, 119, 6, 0.28) !important;
+  color: #a16207 !important;
+}
+
+.tv2-root .tv2-outreach-channel-bar {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  color: #334155 !important;
+}
+
+.tv2-root .tv2-outreach-channel-bar .t-muted {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-panel-meta-box {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+}
+
+.tv2-root .tv2-panel-meta-box small {
+  color: #64748b !important;
+}
+
+.tv2-root .tv2-person-evidence {
+  color: #334155 !important;
+}
+
+.tv2-root .tv2-outreach-msg {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  color: #1e293b !important;
+}
+
+.tv2-root .tv2-outreach-msg.draft {
+  background: #fffbeb !important;
+  border-color: rgba(217, 119, 6, 0.26) !important;
+}
+
+.tv2-root .tv2-outreach-composer input {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.15) !important;
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-outreach-composer input::placeholder {
+  color: #94a3b8 !important;
+}
+
+.tv2-root .t-badge {
+  background: #f1f5f9 !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  color: #334155 !important;
+}
+
+/* ═══════════ AppDiscoverPopover Full Light Theme ═══════════ */
+.tv2-root .tv2-app-popover {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 20px 56px rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-app-popover-search {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #64748b !important;
+}
+
+.tv2-root .tv2-app-popover-search input {
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-app-popover-label {
+  color: #64748b !important;
+}
+
+.tv2-root .tv2-app-popover-item {
+  background: transparent !important;
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-app-popover-item:hover {
+  background: #f1f5f9 !important;
+}
+
+.tv2-root .tv2-app-popover-item small {
+  color: #64748b !important;
+}
+
+.tv2-root .tv2-app-dev-tag {
+  background: #fef3c7 !important;
+  border: 1px solid rgba(217, 119, 6, 0.25) !important;
+  color: #b45309 !important;
+}
+
+.tv2-root .tv2-auth-modal {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18) !important;
+}
+
+/* ═══════════ Memory Sea: Pearl White Page + Rounded Deep-Indigo 3D Showcase ═══════════ */
+.tv2-root .tv2-seg {
+  background: #eef2f7 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+
+.tv2-root .tv2-seg button {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-seg button.active {
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+}
+
+.tv2-root .tv2-memory-grid > :first-child {
+  border-radius: 24px !important;
+  overflow: hidden;
+  background: linear-gradient(160deg, #0b132b 0%, #14213d 55%, #1d2d50 100%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.16) !important;
+  color: #eef3fc;
+}
+
+.tv2-root .tv2-memory-grid > :first-child button {
+  color: rgba(226, 232, 240, 0.88);
+}
+
+.tv2-root .tv2-rail-badge {
+  background: #dbeafe !important;
+  color: #1d4ed8 !important;
+  font-weight: 600;
+}
+
+.tv2-root .tv2-rail-badge.hot {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+.tv2-root .tv2-inspector {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05) !important;
+  color: #111827 !important;
+}
+
+.tv2-root .tv2-inspector .tv2-search {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-node-row {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.07) !important;
+  color: #1e293b !important;
+}
+
+.tv2-root .tv2-node-row:hover,
+.tv2-root .tv2-node-row.active {
+  background: #eff6ff !important;
+  border-color: rgba(37, 99, 235, 0.3) !important;
+  color: #1d4ed8 !important;
+}
+
+.tv2-root .tv2-quote-box {
+  background: #f8fafc !important;
+  border-left: 3px solid #3b82f6 !important;
+  color: #334155 !important;
+}
+
 @media (max-width: 640px) {
   .tv2-ob-grid { grid-template-columns: 1fr; }
   .tv2-ob-shell { padding: 24px 18px; margin: 12px; }

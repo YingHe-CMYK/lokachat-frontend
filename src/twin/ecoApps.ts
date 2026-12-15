@@ -37,7 +37,7 @@ export const ECO_APPS: EcoApp[] = [
     placeholderZh: "欢迎使用 LokaWorld 应用，告诉分身你想探索的场景、人物或生态活动…",
     placeholderEn: "Welcome to LokaWorld — tell your Twin which worlds, people, or events to explore…",
     url: "https://lokaworld.vercel.app/",
-    status: "live",
+    status: "in_dev",
     accent: "#7cb8ff",
     gradient: "linear-gradient(135deg, #3b82f6, #6366f1)",
     permissions: [
@@ -131,7 +131,7 @@ export const ECO_APPS: EcoApp[] = [
     placeholderZh: "欢迎使用现金流交易所应用，请输入你想筛选的轮次、收益率或风控条件…",
     placeholderEn: "Welcome to Round Exchange — ask to screen rounds, model yield, or check risk…",
     url: "https://loka-round-exchange.pages.dev/",
-    status: "live",
+    status: "in_dev",
     accent: "#6ee7b7",
     gradient: "linear-gradient(135deg, #10b981, #0ea5e9)",
     permissions: [
