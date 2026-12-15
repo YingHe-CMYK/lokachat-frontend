@@ -1,3 +1,5 @@
+import type { InlinePersonItem } from "../api/twin";
+
 export interface BrowserActionLogItem {
   at: string;
   action: string;
@@ -39,6 +41,8 @@ export interface AgentRunResult {
   steps: AgentTraceStep[];
   answer: string;
   actions?: AgentInlineAction[];
+  people?: InlinePersonItem[];
+  peopleQuery?: string;
   running: boolean;
 }
 
@@ -105,6 +109,19 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
       return (await res.json()) as { configured: boolean; provider: string; url: string | null; error?: string | null };
     },
 
+    async peopleSuggestions(
+      sessionId?: string,
+      refresh = false,
+    ): Promise<{ suggestions: string[]; source: string }> {
+      const res = await fetch(`${base}/people/suggestions`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ session_id: sessionId || "main", refresh }),
+      });
+      if (!res.ok) return { suggestions: [], source: "error" };
+      return (await res.json()) as { suggestions: string[]; source: string };
+    },
+
     async runAgentStream(
       prompt: string,
       handlers: {
@@ -112,11 +129,12 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
         onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
         onAnswer: (text: string, actions?: AgentInlineAction[]) => void;
       },
+      sessionId?: string,
     ): Promise<void> {
       const res = await fetch(`${base}/agent/run`, {
         method: "POST",
         headers: await authHeaders(getToken),
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, session_id: sessionId || "main" }),
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();

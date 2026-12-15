@@ -27,6 +27,8 @@ import {
   type ConnectBody,
   type Job,
   type Source,
+  type ChatSessionSummary,
+  type InlinePersonItem,
 } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
@@ -37,7 +39,8 @@ import VisitorPreview from "./VisitorPreview";
 import ChatWorkspace from "./ChatWorkspace";
 import MemoryWorkspace from "./MemoryWorkspace";
 import ContactsWorkspace from "./ContactsWorkspace";
-import PeoplePanel, { type PeoplePanelView } from "./PeoplePanel";
+import CloudBrowserPanel from "./CloudBrowserPanel";
+import { type PeoplePanelView } from "./PeoplePanel";
 import SettingsWorkspace from "./SettingsWorkspace";
 import AppDiscoverPopover from "./AppDiscoverPopover";
 import QuickConnectModal, { type QuickConnectScope } from "./ProactiveAuthModal";
@@ -232,7 +235,12 @@ export default function TwinScreen() {
     if (panel === "schedules") return "schedules";
     return "lists";
   });
-  const [panelWidth, setPanelWidth] = useState(440);
+  const [panelWidth, setPanelWidth] = useState(() =>
+    typeof window !== "undefined" ? Math.max(680, Math.round(window.innerWidth * 0.55)) : 720,
+  );
+  const [browserExpanded, setBrowserExpanded] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string>("main");
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [browserSession, setBrowserSession] = useState<CloudBrowserSession | null>(() =>
     new URLSearchParams(location.search).get("panel") === "browser"
       ? {
@@ -305,17 +313,54 @@ export default function TwinScreen() {
   }, [push.latestEvent?.id, twinId, client, refreshProactive]);
 
 
-  const load = useCallback(async (id: string) => {
-    const [next, onto, seen] = await Promise.all([
-      client.messages(id),
+  const refreshSessions = useCallback(async (id: string) => {
+    try {
+      const res = await client.sessions(id);
+      setSessions(res.sessions ?? []);
+    } catch {
+      /* ignore when offline */
+    }
+  }, [client]);
+
+  const load = useCallback(async (id: string, session?: string) => {
+    const sid = session ?? "main";
+    const [next, onto, seen, sess] = await Promise.all([
+      client.messages(id, undefined, sid),
       client.ontology(id).catch(() => null),
       client.sources(id).catch(() => null),
+      client.sessions(id).catch(() => null),
     ]);
     setThread(next);
     if (onto) setRoles(onto.roles);
     setSources(seen ? seen.sources : []);
+    if (sess) setSessions(sess.sessions ?? []);
     setPhase("thread");
   }, [client]);
+
+  const switchSession = useCallback(async (sid: string) => {
+    if (!twinId) return;
+    setActiveSessionId(sid);
+    setAgentRuns([]);
+    setSection("chat");
+    try {
+      const next = await client.messages(twinId, undefined, sid);
+      setThread(next);
+    } catch {
+      setThread((cur) => (cur ? { ...cur, messages: [] } : cur));
+    }
+  }, [client, twinId]);
+
+  const startNewSession = useCallback(() => {
+    const sid = `s_${Date.now().toString(36)}`;
+    setActiveSessionId(sid);
+    setAgentRuns([]);
+    setSection("chat");
+    setThread((cur) => (cur ? { ...cur, messages: [] } : cur));
+    setSessions((prev) => [
+      { id: sid, title: tr("新对话", "New chat"), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), turns: 0 },
+      ...prev.filter((s) => s.id !== sid),
+    ]);
+  }, []);
 
   // While it is reading something in the background, look in on it every few seconds; when a
   // reading finishes, what it learned is on the desk, so the desk is refreshed with it.
@@ -1096,58 +1141,80 @@ export default function TwinScreen() {
     prompt: string,
     opts?: { onReplyReady?: (reply: string) => void },
   ) => {
+    const currentSid = activeSessionId;
     const runId = `run_${Date.now()}`;
     setAgentRuns((prev) => [...prev, { id: runId, prompt, steps: [], answer: "", running: true }]);
     setMode("think");
     if (!agentApi) return;
     try {
-      await agentApi.runAgentStream(prompt, {
-        onStep: (step) => {
-          setAgentRuns((prev) =>
-            prev.map((r) => {
-              if (r.id !== runId) return r;
-              const idx = r.steps.findIndex((s) => s.id === step.id);
-              const nextSteps = idx >= 0
-                ? r.steps.map((s, i) => (i === idx ? step : s))
-                : [...r.steps, step];
-              return { ...r, steps: nextSteps };
-            }),
-          );
+      await agentApi.runAgentStream(
+        prompt,
+        {
+          onStep: (step) => {
+            setAgentRuns((prev) =>
+              prev.map((r) => {
+                if (r.id !== runId) return r;
+                const idx = r.steps.findIndex((s) => s.id === step.id);
+                const nextSteps = idx >= 0
+                  ? r.steps.map((s, i) => (i === idx ? step : s))
+                  : [...r.steps, step];
+                return { ...r, steps: nextSteps };
+              }),
+            );
+          },
+          onWorkspace: (payload) => {
+            if (payload.mode === "results" && payload.search) {
+              const s = payload.search as LiveSearchResult;
+              setLatestSearch(s);
+              const inlinePeople: InlinePersonItem[] = (s.matches ?? []).slice(0, 8).map((m) => ({
+                id: m.id,
+                name: m.name,
+                roleZh: m.roleZh,
+                roleEn: m.roleEn,
+                org: m.org,
+                platform: m.platform,
+                location: m.location,
+                email: m.email ?? null,
+                source_url: m.source_url ?? null,
+                evidenceZh: m.evidenceZh,
+                evidenceEn: m.evidenceEn,
+                warm: (m as unknown as { warm?: string | null }).warm ?? null,
+              }));
+              setAgentRuns((prev) =>
+                prev.map((r) =>
+                  r.id === runId ? { ...r, people: inlinePeople, peopleQuery: s.query } : r,
+                ),
+              );
+            } else if (payload.mode === "browser" && payload.session) {
+              setBrowserSession(payload.session);
+              setPanelView("browser");
+              setPanelOpen(true);
+            } else if (payload.mode === "contact" && (payload as any).contact) {
+              const c = (payload as any).contact as ContactRecord;
+              setContacts((prev) => [c, ...prev.filter((x) => x.id !== c.id)]);
+              setActiveContactId(c.id);
+            }
+          },
+          onAnswer: (text, actions) => {
+            setAgentRuns((prev) =>
+              prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
+            );
+            opts?.onReplyReady?.(text);
+            void refreshProactive();
+            if ((!actions || actions.length === 0) && twinId) {
+              client
+                .messages(twinId, undefined, currentSid)
+                .then((nextThread) => {
+                  setThread(nextThread);
+                  setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
+                })
+                .catch(() => undefined);
+              void refreshSessions(twinId);
+            }
+          },
         },
-        onWorkspace: (payload) => {
-          if (payload.mode === "results" && payload.search) {
-            setLatestSearch(payload.search as LiveSearchResult);
-            setPanelView("results");
-            setPanelOpen(true);
-          } else if (payload.mode === "browser" && payload.session) {
-            setBrowserSession(payload.session);
-            setPanelView("browser");
-            setPanelOpen(true);
-          } else if (payload.mode === "contact" && (payload as any).contact) {
-            const c = (payload as any).contact as ContactRecord;
-            setContacts((prev) => [c, ...prev.filter((x) => x.id !== c.id)]);
-            setActiveContactId(c.id);
-            setPanelView("contact");
-            setPanelOpen(true);
-          }
-        },
-        onAnswer: (text, actions) => {
-          setAgentRuns((prev) =>
-            prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
-          );
-          opts?.onReplyReady?.(text);
-          void refreshProactive();
-          if ((!actions || actions.length === 0) && twinId) {
-            client
-              .messages(twinId)
-              .then((nextThread) => {
-                setThread(nextThread);
-                setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
-              })
-              .catch(() => undefined);
-          }
-        },
-      });
+        currentSid,
+      );
     } catch {
       setAgentRuns((prev) =>
         prev.map((r) =>
@@ -1269,6 +1336,43 @@ export default function TwinScreen() {
               <span>{tr("设置", "Settings")}</span>
             </button>
           </div>
+
+          <div className="tv2-sessions-box">
+            <div className="tv2-sessions-head">
+              <span>{tr("对话窗口", "Chats")}</span>
+              <button
+                type="button"
+                className="tv2-new-chat-btn"
+                title={tr("新建对话（共用同一分身记忆）", "New chat (shared Twin memory)")}
+                onClick={startNewSession}
+              >
+                + {tr("新对话", "New")}
+              </button>
+            </div>
+            <div className="tv2-sessions-list">
+              {(sessions.length > 0
+                ? sessions
+                : [{ id: "main", title: "", created_at: "", updated_at: "", turns: 0, main: true }]
+              ).map((s) => {
+                const isActive = section === "chat" && activeSessionId === s.id;
+                const label = s.main
+                  ? tr("主对话 · 简报与动态", "Main · Briefs & feed")
+                  : s.title || tr("新对话", "New chat");
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`tv2-session-item${isActive ? " active" : ""}`}
+                    onClick={() => void switchSession(s.id)}
+                  >
+                    <span className="tv2-session-dot" />
+                    <span className="tv2-session-title">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="tv2-rail-foot">
             <LangSwitch />
             <button type="button" onClick={startOver}>
@@ -1279,9 +1383,10 @@ export default function TwinScreen() {
 
         <main className="tv2-main">
           {section === "chat" && (
-            <div className={`tv2-chat-split${panelOpen ? " with-panel" : ""}`}>
+            <div className={`tv2-chat-split${panelOpen && panelView === "browser" ? " with-panel" : ""}${browserExpanded && panelOpen && panelView === "browser" ? " browser-expanded" : ""}`}>
               <ChatWorkspace
                 twinId={twinId}
+                twinName={tr("我的分身", "My Twin")}
                 thread={thread}
                 mode={mode}
                 level={level}
@@ -1305,14 +1410,19 @@ export default function TwinScreen() {
                 onQuickConnect={(sc) => void handleQuickConnectTrigger(sc)}
                 onExitApp={() => setActiveAppId(null)}
                 onRunAgent={(p, opts) => void handleRunAgent(p, opts)}
+                onFetchPeopleSuggestions={async () => {
+                  if (!agentApi) return [];
+                  const res = await agentApi.peopleSuggestions(activeSessionId).catch(() => null);
+                  return res?.suggestions ?? [];
+                }}
                 onTriggerBrief={async () => {
                   if (!proactiveApi || !twinId) return;
                   await proactiveApi.triggerBrief("morning");
-                  const nextThread = await client.messages(twinId).catch(() => null);
+                  const nextThread = await client.messages(twinId, undefined, activeSessionId).catch(() => null);
                   if (nextThread) setThread(nextThread);
                   await refreshProactive();
                 }}
-                onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
+                onOpenCloudBrowser={(u) => void handleOpenCloudBrowser(u)}
                 onInlineAction={async (act) => {
                   if (act.type === "oauth" && act.scope && agentApi) {
                     const res = await agentApi.startOneClickOAuth(act.scope).catch(() => null);
@@ -1361,66 +1471,83 @@ export default function TwinScreen() {
                   }
                 }}
               />
-              {panelOpen && (
-                <PeoplePanel
-                  view={panelView}
-                  width={panelWidth}
-                  onResize={setPanelWidth}
-                  draftPlan={draftPlan}
-                  search={latestSearch}
-                  searching={searchingPeople}
-                  rankingPref={rankingPref}
-                  schedules={schedules}
-                  runningScheduleId={runningScheduleId}
-                  contacts={contacts}
-                  activeContactId={activeContactId}
-                  emailStatus={outreachChannels?.email ?? null}
-                  onChangeView={setPanelView}
-                  onUpdateDraftPlan={setDraftPlan}
-                  onExecutePlan={(plan) => void handleExecutePlan(plan)}
-                  onEditCriteriaFromSearch={handleEditCriteriaFromSearch}
-                  onChangeRankingPref={(pref) => void handleChangeRankingPref(pref)}
-                  onCreateSchedule={handleCreateSchedule}
-                  onRunScheduleNow={(id) => void handleRunScheduleNow(id)}
-                  onDeleteSchedule={handleDeleteSchedule}
-                  onSelectContact={(id) => {
-                    setActiveContactId(id);
-                    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, unread: false } : c)));
-                    if (peopleApi) {
-                      peopleApi.patchContact(id, { unread: false }).catch(() => undefined);
-                    }
-                  }}
-                  onAddContact={handleAddContact}
-                  onBatchAddContacts={async (people, goal) => {
-                    for (const p of people) {
-                      handleAddContact(p, goal);
-                    }
-                    setSection("contacts");
-                  }}
-                  onToggleTakeOver={handleToggleTakeOver}
-                  onUpdateEmail={handleUpdateContactEmail}
-                  onApproveDraft={handleApproveDraft}
-                  onSendMessage={handleSendContactMessage}
-                  onQuickConnectEmail={() => void handleQuickConnectTrigger("mail")}
-                  onOpenInCloudBrowser={(url) => void handleOpenCloudBrowser(url)}
-                  browserSession={browserSession}
-                  browserBusy={browserBusy}
-                  onBrowserNavigate={(u) => void handleBrowserAction("navigate", u)}
-                  onBrowserTakeoverStart={() => void handleBrowserAction("takeover_start")}
-                  onBrowserTakeoverResume={() => void handleBrowserAction("takeover_resume")}
-                  onBrowserCloseSession={() => void handleBrowserAction("close")}
-                  onClose={() => setPanelOpen(false)}
-                />
+              {panelOpen && panelView === "browser" && (
+                <aside
+                  className={`tv2-right-panel tv2-browser-drawer${browserExpanded ? " expanded" : ""}`}
+                  style={browserExpanded ? undefined : { width: panelWidth }}
+                  aria-label={tr("云端浏览器", "Cloud Browser")}
+                >
+                  <div
+                    className="tv2-panel-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={tr("拖动调整浏览器宽度", "Resize browser panel")}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      const startX = e.clientX;
+                      const startW = panelWidth;
+                      const onMove = (ev: PointerEvent) => {
+                        const next = Math.max(520, Math.min(window.innerWidth - 320, startW + (startX - ev.clientX)));
+                        setPanelWidth(next);
+                      };
+                      const onUp = () => {
+                        window.removeEventListener("pointermove", onMove);
+                        window.removeEventListener("pointerup", onUp);
+                      };
+                      window.addEventListener("pointermove", onMove);
+                      window.addEventListener("pointerup", onUp);
+                    }}
+                  />
+                  <div className="tv2-panel-head">
+                    <div className="tv2-panel-title-wrap">
+                      <h2>{tr("云端浏览器", "Cloud Browser")}</h2>
+                    </div>
+                    <div className="tv2-panel-actions">
+                      <button
+                        type="button"
+                        className="tv2-expand-btn"
+                        title={browserExpanded ? tr("还原分栏", "Restore split") : tr("展开浏览器", "Expand browser")}
+                        onClick={() => setBrowserExpanded((v) => !v)}
+                      >
+                        {browserExpanded ? tr("⤡ 收起", "⤡ Split") : tr("⤢ 展开", "⤢ Expand")}
+                      </button>
+                      <button
+                        type="button"
+                        className="t-icon-btn"
+                        title={tr("关闭浏览器", "Close browser")}
+                        aria-label={tr("关闭浏览器", "Close browser")}
+                        onClick={() => {
+                          setBrowserExpanded(false);
+                          setPanelOpen(false);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                  <div className="tv2-panel-body" style={{ padding: 10 }}>
+                    <CloudBrowserPanel
+                      session={browserSession}
+                      busy={browserBusy}
+                      onNavigate={(u) => void handleBrowserAction("navigate", u)}
+                      onTakeoverStart={() => void handleBrowserAction("takeover_start")}
+                      onTakeoverResume={() => void handleBrowserAction("takeover_resume")}
+                      onCloseSession={() => void handleBrowserAction("close")}
+                    />
+                  </div>
+                </aside>
               )}
             </div>
           )}
           {section === "memory" && (
-            <MemoryWorkspace
-              twinId={twinId}
-              onOpenOverview={() => setOverviewOpen(true)}
-              recallFocus={recallFocus}
-              onClearRecallFocus={() => setRecallFocus(null)}
-            />
+            <div className="tv2-memory-immersive">
+              <MemoryWorkspace
+                twinId={twinId}
+                onOpenOverview={() => setOverviewOpen(true)}
+                recallFocus={recallFocus}
+                onClearRecallFocus={() => setRecallFocus(null)}
+              />
+            </div>
           )}
           {section === "contacts" && (
             <ContactsWorkspace

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { Thread } from "../api/twin";
+import type { InlinePersonItem, Thread } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
 import ThoughtsPanel from "./ThoughtsPanel";
 import { useTwinSession } from "./TwinSession";
@@ -12,10 +12,12 @@ import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal"
 import { type AgentInlineAction, type AgentRunResult } from "./agentApi";
 import type { ProactiveFollowup } from "./proactiveApi";
 import RichMarkdown from "./RichMarkdown";
+import InlinePeopleCard from "./InlinePeopleCard";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
   twinId,
+  twinName,
   thread,
   mode,
   level,
@@ -35,6 +37,7 @@ export default function ChatWorkspace({
   onQuickConnect,
   onExitApp,
   onRunAgent,
+  onFetchPeopleSuggestions,
   onTriggerBrief,
   onOpenCloudBrowser,
   onInlineAction,
@@ -47,6 +50,7 @@ export default function ChatWorkspace({
   onTogglePanel,
 }: {
   twinId: string;
+  twinName?: string;
   thread: Thread;
   mode: OrbMode;
   level?: number;
@@ -66,8 +70,9 @@ export default function ChatWorkspace({
   onQuickConnect: (scope: QuickConnectScope) => void;
   onExitApp: () => void;
   onRunAgent: (prompt: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
+  onFetchPeopleSuggestions: () => Promise<string[]>;
   onTriggerBrief: () => Promise<void>;
-  onOpenCloudBrowser: () => void;
+  onOpenCloudBrowser: (url?: string) => void;
   onInlineAction: (action: AgentInlineAction) => Promise<void>;
   onAttachFiles: (files: { name: string; text: string }[]) => Promise<void>;
   onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
@@ -84,9 +89,36 @@ export default function ChatWorkspace({
   const [activeCatId, setActiveCatId] = useState<string>("");
   const [followupsOpen, setFollowupsOpen] = useState(false);
   const [peopleGuideOpen, setPeopleGuideOpen] = useState(false);
+  const [peopleSuggestions, setPeopleSuggestions] = useState<string[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
   const [briefBusy, setBriefBusy] = useState(false);
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activatePeopleMode = async () => {
+    const next = !peopleGuideOpen;
+    setPeopleGuideOpen(next);
+    inputRef.current?.focus();
+    if (next && peopleSuggestions.length === 0 && !suggestLoading) {
+      setSuggestLoading(true);
+      try {
+        const list = await onFetchPeopleSuggestions();
+        if (list.length > 0) setPeopleSuggestions(list);
+      } finally {
+        setSuggestLoading(false);
+      }
+    }
+  };
+
+  const handleDraftForPerson = (person: InlinePersonItem) => {
+    const orgPart = person.org ? `（${person.org}）` : "";
+    sendWithVoiceSync(
+      tr(
+        `帮我给 ${person.name}${orgPart} 起草一条定制外联消息，先给我看内容。`,
+        `Draft a tailored outreach message for ${person.name}${person.org ? ` (${person.org})` : ""} and show it to me first.`,
+      ),
+    );
+  };
 
   const handleChatFiles = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -448,13 +480,16 @@ export default function ChatWorkspace({
           )}
         </div>
       ) : (
-        <div className="tv2-chat-head">
+        <div className={`tv2-chat-head${thread.messages.length > 0 || agentRuns.length > 0 || live ? " compact" : ""}`}>
           <div className="tv2-orb-wrap">
-            <Orb className="tv2-orb" mode={mode} level={level} />
+            <Orb className="tv2-orb" mode={mode} level={level} theme="light" />
           </div>
-          <div className="tv2-presence-status" data-mode={mode}>
-            <i />
-            <span>{statusText}</span>
+          <div className="tv2-presence-meta">
+            {twinName && <strong className="tv2-presence-name">{twinName}</strong>}
+            <div className="tv2-presence-status" data-mode={mode}>
+              <i />
+              <span>{statusText}</span>
+            </div>
           </div>
           <ThoughtsPanel
             twinId={twinId}
@@ -475,6 +510,14 @@ export default function ChatWorkspace({
               <div className="tv2-bubble">
                 {isMine ? m.text : <RichMarkdown text={m.text} />}
               </div>
+              {m.kind === "replied_by_twin" && m.people && m.people.length > 0 && (
+                <InlinePeopleCard
+                  people={m.people}
+                  query={m.people_query}
+                  onDraftForPerson={handleDraftForPerson}
+                  onOpenInBrowser={(u) => onOpenCloudBrowser(u)}
+                />
+              )}
               {(!isMine && !live && idx === lastTwinIdx && (showRecall || canSpeak)) && (
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   {showRecall && (
@@ -547,7 +590,7 @@ export default function ChatWorkspace({
                             : tr(`已调用 ${run.steps.length} 个工具`, `Used ${run.steps.length} tool(s)`)}
                         </span>
                         {run.steps.some((s) => s.tool === "browser_inspect_and_act") && (
-                          <button type="button" className="tv2-inline-link" onClick={onOpenCloudBrowser}>
+                          <button type="button" className="tv2-inline-link" onClick={() => onOpenCloudBrowser()}>
                             {tr("查看浏览器 →", "Live view →")}
                           </button>
                         )}
@@ -569,6 +612,14 @@ export default function ChatWorkspace({
                       <div className="tv2-agent-answer">
                         <RichMarkdown text={run.answer} />
                       </div>
+                    )}
+                    {run.people && run.people.length > 0 && (
+                      <InlinePeopleCard
+                        people={run.people}
+                        query={run.peopleQuery}
+                        onDraftForPerson={handleDraftForPerson}
+                        onOpenInBrowser={(u) => onOpenCloudBrowser(u)}
+                      />
                     )}
                     {run.actions && run.actions.length > 0 && (
                       <div className="tv2-filter-row" style={{ marginTop: 10 }}>
@@ -610,31 +661,6 @@ export default function ChatWorkspace({
           );
         })}
 
-        {latestSearch && (
-          <div className="tv2-msg">
-            <div className="tv2-search-summary-card">
-              <div className="tv2-search-summary-top">
-                <strong>
-                  {tr(
-                    `已按条件找到 ${latestSearch.matches.length} 位候选人`,
-                    `Found ${latestSearch.matches.length} matched people`,
-                  )}
-                </strong>
-                <button type="button" className="tv2-inline-link" onClick={onTogglePanel}>
-                  {panelOpen ? tr("右侧已展开", "Open on right") : tr("在右侧展开详情 →", "Open in panel →")}
-                </button>
-              </div>
-              <p className="t-muted" style={{ margin: "3px 0 8px" }}>{latestSearch.query}</p>
-              <div className="t-chip-row">
-                {latestSearch.matches.slice(0, 3).map((m) => (
-                  <span key={m.id} className="t-chip">
-                    {m.name} · {m.org}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
         {!activeApp && thread.messages.length <= 2 && agentRuns.length === 0 && !live && (
           <div className="tv2-msg">
             <div className="tv2-starter-card">
@@ -688,8 +714,8 @@ export default function ChatWorkspace({
                   className="tv2-starter-item"
                   disabled={busy}
                   onClick={() => {
-                    setPeopleGuideOpen(true);
-                    inputRef.current?.focus();
+                    if (!peopleGuideOpen) void activatePeopleMode();
+                    else inputRef.current?.focus();
                   }}
                 >
                   <span className="tv2-starter-ico" aria-hidden="true">🔍</span>
@@ -729,18 +755,33 @@ export default function ChatWorkspace({
       </div>
 
       <div className="tv2-composer-dock">
+        {peopleGuideOpen && peopleSuggestions.length > 1 && (
+          <div className="tv2-suggest-strip" aria-label={tr("推荐找人方向", "Suggested people searches")}>
+            {peopleSuggestions.slice(1, 3).map((s, i) => (
+              <button
+                key={i}
+                type="button"
+                className="tv2-suggest-chip"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(s);
+                  inputRef.current?.focus();
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="tv2-skill-bar">
           <button
             type="button"
             className={`tv2-skill-pill${peopleGuideOpen ? " active" : ""}`}
             disabled={busy}
-            onClick={() => {
-              setPeopleGuideOpen((v) => !v);
-              inputRef.current?.focus();
-            }}
+            onClick={() => void activatePeopleMode()}
           >
             <span aria-hidden="true">🔍</span>
-            <span>{tr("找人", "Find people")}</span>
+            <span>{suggestLoading ? tr("生成提示中…", "Drafting…") : tr("找人", "Find people")}</span>
           </button>
           <button
             type="button"
@@ -781,19 +822,40 @@ export default function ChatWorkspace({
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
           </button>
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              activeApp
-                ? tr(activeApp.placeholderZh, activeApp.placeholderEn)
-                : peopleGuideOpen
-                  ? tr("找人模式：输入目标角色、赛道或阶段（如：AI / Web3 种子轮投资人）…", "People Search: enter role, domain, or stage (e.g. AI / Web3 seed investors)…")
-                  : tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")
-            }
-            disabled={busy}
-          />
+          <div className="tv2-input-wrap">
+            <input
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Tab" && !draft.trim() && peopleGuideOpen && peopleSuggestions[0]) {
+                  e.preventDefault();
+                  setDraft(peopleSuggestions[0]);
+                }
+              }}
+              placeholder={
+                activeApp
+                  ? tr(activeApp.placeholderZh, activeApp.placeholderEn)
+                  : peopleGuideOpen
+                    ? peopleSuggestions[0] ||
+                      tr("正在根据你的识海生成找人提示…", "Generating a search prompt from your memory…")
+                    : tr("和分身聊点什么，或点上方「找人」…", "Message your Twin, or click Find people…")
+              }
+              disabled={busy}
+            />
+            {peopleGuideOpen && !draft.trim() && peopleSuggestions[0] && (
+              <button
+                type="button"
+                className="tv2-tab-hint"
+                onClick={() => {
+                  setDraft(peopleSuggestions[0]);
+                  inputRef.current?.focus();
+                }}
+              >
+                Tab
+              </button>
+            )}
+          </div>
           <button
             type="button"
             className={`tv2-circle-btn${recording ? " rec" : ""}`}

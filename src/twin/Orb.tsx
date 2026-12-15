@@ -13,7 +13,7 @@ import * as THREE from "three";
 
 export type OrbMode = "listen" | "think" | "speak";
 
-const MODE_PALETTE: Record<
+const DARK_PALETTE: Record<
   OrbMode,
   { core: [number, number, number]; mid: [number, number, number]; rim: [number, number, number] }
 > = {
@@ -31,6 +31,27 @@ const MODE_PALETTE: Record<
     core: [0.12, 0.42, 0.82], // Vivid cobalt core
     mid:  [0.46, 0.84, 1.00], // Glacial sky-cyan
     rim:  [0.96, 0.99, 1.00], // Pure luminous pearl highlights
+  },
+};
+
+const LIGHT_PALETTE: Record<
+  OrbMode,
+  { core: [number, number, number]; mid: [number, number, number]; rim: [number, number, number] }
+> = {
+  listen: {
+    core: [0.11, 0.21, 0.56], // Deep ink sapphire
+    mid:  [0.24, 0.42, 0.86], // Crisp cobalt
+    rim:  [0.46, 0.62, 0.96], // Soft sky indigo
+  },
+  think: {
+    core: [0.24, 0.16, 0.58], // Royal indigo
+    mid:  [0.44, 0.32, 0.84], // Vivid iris violet
+    rim:  [0.64, 0.54, 0.94], // Soft amethyst
+  },
+  speak: {
+    core: [0.08, 0.34, 0.64], // Ocean teal-cobalt
+    mid:  [0.16, 0.54, 0.86], // Bright cerulean
+    rim:  [0.36, 0.72, 0.95], // Sky highlight
   },
 };
 
@@ -98,6 +119,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uColorCore;
   uniform vec3 uColorMid;
   uniform vec3 uColorRim;
+  uniform float uLightMode;
 
   varying float vCrest;
   varying float vAlpha;
@@ -108,18 +130,20 @@ const FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Crisp jewel pinpoint center + glowing bioluminescent halo
-    float soft = pow(1.0 - d * 2.0, 2.35);
-    float core = smoothstep(0.22, 0.0, d);
+    // Crisp jewel pinpoint center + glowing halo
+    float soft = pow(1.0 - d * 2.0, 2.2);
+    float core = smoothstep(0.24, 0.0, d);
 
-    // Subtle warm-gold accent glint on the very highest wave crests for sculptural depth
     vec3 col = vRole < 0.5
       ? mix(uColorCore, uColorMid, vCrest * 0.82)
       : mix(uColorMid, uColorRim, smoothstep(0.24, 0.88, vCrest));
 
-    col = mix(col, vec3(0.96, 0.98, 1.0), core * 0.52);
+    // In dark mode, glint toward white; in light mode, deepen core pigment for crisp contrast on white
+    vec3 coreTint = mix(vec3(0.96, 0.98, 1.0), uColorCore * 0.85, uLightMode);
+    col = mix(col, coreTint, core * 0.48);
 
-    float alpha = (soft * 0.82 + core * 0.46) * vAlpha;
+    float alphaBoost = mix(1.0, 1.18, uLightMode);
+    float alpha = clamp((soft * 0.82 + core * 0.48) * vAlpha * alphaBoost, 0.0, 0.95);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -156,14 +180,16 @@ export default function Orb({
   mode,
   level,
   className,
+  theme = "light",
 }: {
   mode: OrbMode;
   level?: number;
   className?: string;
+  theme?: "light" | "dark";
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const liveRef = useRef({ mode, level });
-  liveRef.current = { mode, level };
+  const liveRef = useRef({ mode, level, theme });
+  liveRef.current = { mode, level, theme };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -256,13 +282,16 @@ export default function Orb({
     particleGeo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     particleGeo.setAttribute("aRole", new THREE.BufferAttribute(roles, 1));
 
-    const initPal = MODE_PALETTE[liveRef.current.mode];
+    const isLight = liveRef.current.theme === "light";
+    const palSet = isLight ? LIGHT_PALETTE : DARK_PALETTE;
+    const initPal = palSet[liveRef.current.mode];
     const colCore = new THREE.Color(...initPal.core);
     const colMid = new THREE.Color(...initPal.mid);
     const colRim = new THREE.Color(...initPal.rim);
     const tgtCore = colCore.clone();
     const tgtMid = colMid.clone();
     const tgtRim = colRim.clone();
+    const blendMode = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
 
     const particleMat = new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
@@ -275,10 +304,11 @@ export default function Orb({
         uColorCore: { value: colCore },
         uColorMid: { value: colMid },
         uColorRim: { value: colRim },
+        uLightMode: { value: isLight ? 1.0 : 0.0 },
       },
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: blendMode,
     });
 
     const points = new THREE.Points(particleGeo, particleMat);
@@ -296,30 +326,30 @@ export default function Orb({
       },
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: blendMode,
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     rootGroup.add(coreMesh);
 
     // Two ultra-fine orbital hairlines
-    const ringGeo1 = new THREE.TorusGeometry(1.18, 0.0032, 8, 128);
+    const ringGeo1 = new THREE.TorusGeometry(1.18, 0.004, 8, 128);
     const ringMat1 = new THREE.MeshBasicMaterial({
       color: colMid,
       transparent: true,
-      opacity: 0.28,
-      blending: THREE.AdditiveBlending,
+      opacity: isLight ? 0.22 : 0.28,
+      blending: blendMode,
       depthWrite: false,
     });
     const ring1 = new THREE.Mesh(ringGeo1, ringMat1);
     ring1.rotation.set(Math.PI * 0.41, 0.28, 0);
     rootGroup.add(ring1);
 
-    const ringGeo2 = new THREE.TorusGeometry(1.29, 0.0024, 8, 128);
+    const ringGeo2 = new THREE.TorusGeometry(1.29, 0.003, 8, 128);
     const ringMat2 = new THREE.MeshBasicMaterial({
       color: colRim,
       transparent: true,
-      opacity: 0.18,
-      blending: THREE.AdditiveBlending,
+      opacity: isLight ? 0.16 : 0.18,
+      blending: blendMode,
       depthWrite: false,
     });
     const ring2 = new THREE.Mesh(ringGeo2, ringMat2);
@@ -370,8 +400,8 @@ export default function Orb({
       lastTs = now;
       elapsed += reduceMotion ? dt * 0.18 : dt;
 
-      const { mode: m, level: given } = liveRef.current;
-      const pal = MODE_PALETTE[m];
+      const { mode: m, level: given, theme: curTheme } = liveRef.current;
+      const pal = (curTheme === "light" ? LIGHT_PALETTE : DARK_PALETTE)[m];
       tgtCore.setRGB(...pal.core);
       tgtMid.setRGB(...pal.mid);
       tgtRim.setRGB(...pal.rim);

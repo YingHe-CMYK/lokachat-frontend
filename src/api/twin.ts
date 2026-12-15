@@ -87,6 +87,28 @@ export type TickResult = {
   material_ask?: MaterialAsk;
 };
 /** One entry in the thread. The thread is built from the ledger, never from a display copy. */
+export type InlinePersonItem = {
+  id: string;
+  name: string;
+  roleZh?: string;
+  roleEn?: string;
+  org?: string;
+  platform?: string;
+  location?: string;
+  email?: string | null;
+  source_url?: string | null;
+  evidenceZh?: string;
+  evidenceEn?: string;
+  warm?: string | null;
+};
+export type ChatSessionSummary = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  turns: number;
+  main?: boolean;
+};
 export type ThreadMessage =
   | { kind: "said_by_user"; at: string; text: string }
   /** A reply with nothing sealed behind it: there was no claim to make, or it was handed
@@ -97,6 +119,8 @@ export type ThreadMessage =
       text: string;
       bubbles?: string[];
       why_not: string | null;
+      people?: InlinePersonItem[] | null;
+      people_query?: string | null;
     }
   | {
       kind: "said_by_twin";
@@ -562,9 +586,17 @@ export function twinClient({
         signal,
       ),
     /** The conversation screen. Everything the twin wants is an ask, and asks live here. */
-    messages: (id: string, signal?: AbortSignal) =>
+    messages: (id: string, signal?: AbortSignal, session?: string) =>
       request<Thread>(
-        `/v1/twins/${encodeURIComponent(id)}/messages`,
+        `/v1/twins/${encodeURIComponent(id)}/messages${session && session !== "main" ? `?session=${encodeURIComponent(session)}` : ""}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** Multi-session list for this twin (all sessions share one 15D memory). */
+    sessions: (id: string, signal?: AbortSignal) =>
+      request<{ sessions: ChatSessionSummary[] }>(
+        `/v1/twins/${encodeURIComponent(id)}/sessions`,
         "GET",
         undefined,
         signal,
