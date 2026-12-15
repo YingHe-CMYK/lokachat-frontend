@@ -437,12 +437,15 @@ export default function TwinScreen() {
       setMatches(found);
     });
 
-  const enter = () =>
+  const enter = (autoBrief = false) =>
     run(async () => {
       if (!twinId) return;
       // Give it a chance to speak first. A twin whose first screen is an empty stage waiting
       // for the person to start has not done anything yet.
       await client.tick(twinId).catch(() => undefined);
+      if (autoBrief && proactiveApi) {
+        await proactiveApi.triggerBrief("morning").catch(() => undefined);
+      }
       await load(twinId);
     });
 
@@ -1302,6 +1305,13 @@ export default function TwinScreen() {
                 onQuickConnect={(sc) => void handleQuickConnectTrigger(sc)}
                 onExitApp={() => setActiveAppId(null)}
                 onRunAgent={(p, opts) => void handleRunAgent(p, opts)}
+                onTriggerBrief={async () => {
+                  if (!proactiveApi || !twinId) return;
+                  await proactiveApi.triggerBrief("morning");
+                  const nextThread = await client.messages(twinId).catch(() => null);
+                  if (nextThread) setThread(nextThread);
+                  await refreshProactive();
+                }}
                 onOpenCloudBrowser={() => void handleOpenCloudBrowser()}
                 onInlineAction={async (act) => {
                   if (act.type === "oauth" && act.scope && agentApi) {
@@ -1598,7 +1608,29 @@ export default function TwinScreen() {
             )}
 
             {phase === "retelling" && created && (
-              <Retelling made={created} busy={busy} onEnter={enter} />
+              <Retelling
+                made={created}
+                busy={busy}
+                onStartOAuth={async (scope) => {
+                  if (!agentApi) return false;
+                  const res = await agentApi.startOneClickOAuth(scope).catch(() => null);
+                  if (res?.configured && res.url) {
+                    window.location.href = res.url;
+                    return true;
+                  }
+                  setError(
+                    tr(
+                      "该平台的一键 OAuth 密钥尚未配置，可先跳过，稍后再连。",
+                      "OAuth credentials for this app are not configured yet — you can skip for now.",
+                    ),
+                  );
+                  return false;
+                }}
+                onUploadFiles={async (files) => {
+                  await upload("docs", files.length === 1 ? files[0].name : `${files.length} files`, files);
+                }}
+                onEnter={(hasConnected) => enter(hasConnected)}
+              />
             )}
 
             {phase === "thread" && thread && twinId && (
@@ -2525,72 +2557,79 @@ function Register({
   }
 
   return (
-    <>
-      <Status title={tr("先认识一下", "Let's meet")} sub={tr("两句话就够，剩下的聊着聊着它就知道了", "A couple of lines is enough; it picks up the rest as you talk")} stage={null} />
+    <div className="tv2-ob-shell">
+      <div className="tv2-ob-dots" aria-hidden="true">
+        <span className="active" />
+        <span />
+      </div>
+      <h1 className="tv2-ob-title">
+        {tr("嗨，你来了。\n我们先认识一下。", "Hi there.\nLet's get to know each other.")}
+      </h1>
+      <p className="tv2-ob-sub">
+        {tr(
+          "告诉我怎么称呼你，以及你最近在忙什么，剩下的我们边聊边认识。",
+          "Tell me what to call you and what you're working on — I'll learn the rest as we talk.",
+        )}
+      </p>
 
-      <div className="form">
-        <label>{tr("你是做什么的", "What do you do?")}</label>
-        <div className="chips">
-          {form.field_suggestions.map((s) => (
-            <button key={s} type="button" className="chip"
-                    onClick={() => {
-                      const label = fieldLabel(s);
-                      set("about", d.about ? d.about + tr("，", ", ") + label : label);
-                    }}>
+      <div className="tv2-ob-form">
+        <label className="tv2-ob-label">{tr("怎么称呼你？", "What should I call you?")}</label>
+        <input
+          className="tv2-ob-input"
+          value={d.name}
+          onChange={(e) => set("name", e.target.value)}
+          maxLength={24}
+          placeholder={tr("你的名字，比如 Alex / 阿哲…", "Your name, e.g. Alex…")}
+        />
+
+        <label className="tv2-ob-label" style={{ marginTop: 18 }}>
+          {tr("一句话说说你最近在做什么", "What are you focused on lately?")}
+        </label>
+        <div className="tv2-ob-chips">
+          {form.field_suggestions.slice(0, 6).map((s) => (
+            <button
+              key={s}
+              type="button"
+              className="tv2-ob-chip"
+              onClick={() => {
+                const label = fieldLabel(s);
+                set("about", d.about ? d.about + tr("，", ", ") + label : label);
+              }}
+            >
               {fieldLabel(s)}
             </button>
           ))}
         </div>
-        <textarea className="field" rows={2} value={d.about}
-                  onChange={(e) => set("about", e.target.value)}
-                  placeholder={tr("做审计的，自己也炒币，最近仓位跌得厉害", "Auditor, trade crypto on the side, my positions are down a lot lately")} />
-        <div className="row">
-          <div>
-            <label>{tr("怎么称呼你", "What should it call you?")}</label>
-            <input value={d.name} onChange={(e) => set("name", e.target.value)} maxLength={24}
-                   placeholder={tr("阿哲", "Alex")} />
-          </div>
-        </div>
-        <label>{tr("最近手头在忙什么（可以不填）", "What are you busy with lately? (optional)")}</label>
-        <textarea className="field" rows={2} value={d.current}
-                  onChange={(e) => set("current", e.target.value)}
-                  placeholder={tr("仓位又跌了 5 个点，在犹豫要不要补仓", "Down another 5 points, deciding whether to add to the position")} />
-
-        <details className="more-about">
-          <summary>{tr("多说一点（都可以不填）", "Tell it more (all optional)")}</summary>
-          <div className="row">
-            <div>
-              <label>{tr("干了多久", "Years in the field")}</label>
-              <select aria-label={tr("干了多久", "Years in the field")} value={d.years} onChange={(e) => set("years", e.target.value)}>
-                {form.years_bands.map((b) => <option key={b} value={b}>{bandLabel(b)}</option>)}
-              </select>
-            </div>
-            <div>
-              <label>{tr("年龄段", "Age range")}</label>
-              <select aria-label={tr("年龄段", "Age range")} value={d.age} onChange={(e) => set("age", e.target.value)}>
-                {form.age_bands.map((b) => <option key={b} value={b}>{bandLabel(b, true)}</option>)}
-              </select>
-            </div>
-          </div>
-          <label>{tr("还有什么它该知道的", "Anything else it should know")}</label>
-          <textarea className="field" rows={2} value={d.background}
-                    onChange={(e) => set("background", e.target.value)}
-                    placeholder={tr("大所出来的，习惯先查账再下结论", "Big-firm background; I check the books before concluding")} />
-          <label>{registrationCopy(form, "quiet")}</label>
-          <textarea className="field" rows={2} value={d.quiet}
-                    onChange={(e) => set("quiet", e.target.value)}
-                    placeholder={registrationCopy(form, "quiet_placeholder")} />
-        </details>
+        <textarea
+          className="tv2-ob-textarea"
+          rows={3}
+          value={d.about}
+          onChange={(e) => set("about", e.target.value)}
+          placeholder={tr(
+            "比如：在做 AI 基础设施，最近在找种子轮投资人和早期合作方…",
+            "e.g. Building an AI infrastructure product, looking for seed investors and early partners…",
+          )}
+        />
       </div>
 
       {error && <p className="err" role="alert">{error}</p>}
 
-      <div className="actions">
-        <button className="primary" disabled={busy || !d.about.trim()} onClick={submit}>
-          {busy ? tr("正在读你写的东西…", "Reading what you wrote…") : tr("开始聊", "Start talking")}
+      <div className="tv2-ob-actions">
+        <button
+          type="button"
+          className="tv2-ob-primary"
+          disabled={busy || (!d.about.trim() && !d.name.trim())}
+          onClick={() => {
+            if (!d.about.trim() && d.name.trim()) {
+              set("about", tr("正在探索新方向", "Exploring new projects"));
+            }
+            submit();
+          }}
+        >
+          {busy ? tr("正在唤醒分身…", "Waking up your Twin…") : tr("继续 →", "Continue →")}
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -2638,48 +2677,155 @@ function Login({
 function Retelling({
   made,
   busy,
+  onStartOAuth,
+  onUploadFiles,
   onEnter,
 }: {
   made: TwinCreated;
   busy: boolean;
-  onEnter: () => void;
+  onStartOAuth: (scope: string) => Promise<boolean>;
+  onUploadFiles: (files: { name: string; text: string }[]) => Promise<void>;
+  onEnter: (hasConnected: boolean) => void;
 }) {
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [connectedLocal, setConnectedLocal] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const cards: {
+    id: string;
+    icon: string;
+    titleZh: string;
+    titleEn: string;
+    descZh: string;
+    descEn: string;
+    kind: "oauth" | "upload" | "browser";
+  }[] = [
+    { id: "mail", icon: "✉️", titleZh: "Gmail", titleEn: "Gmail", descZh: "查找邮件，处理往来消息", descEn: "Read & reply to important emails", kind: "oauth" },
+    { id: "calendar", icon: "📅", titleZh: "Google 日历", titleEn: "Google Calendar", descZh: "查询日程，安排每日计划", descEn: "Check schedule & plan your day", kind: "oauth" },
+    { id: "gdrive", icon: "📁", titleZh: "Google Drive", titleEn: "Google Drive", descZh: "阅读云端文档，提炼重点", descEn: "Read cloud docs & extract notes", kind: "oauth" },
+    { id: "git", icon: "🐙", titleZh: "GitHub", titleEn: "GitHub", descZh: "跟进代码仓库与研发进展", descEn: "Track repos, PRs & commits", kind: "oauth" },
+    { id: "slack", icon: "💬", titleZh: "Slack", titleEn: "Slack", descZh: "查找讨论，整理团队消息", descEn: "Summarize channels & discussions", kind: "oauth" },
+    { id: "notion", icon: "📝", titleZh: "Notion", titleEn: "Notion", descZh: "查找笔记，整理知识和想法", descEn: "Read pages, wikis & notes", kind: "oauth" },
+    { id: "upload", icon: "📄", titleZh: "本地文档", titleEn: "Local Files", descZh: "上传 Markdown / TXT / 导出记录", descEn: "Upload MD, TXT, JSON or exports", kind: "upload" },
+    { id: "browser", icon: "🌐", titleZh: "云端浏览器", titleEn: "Cloud Browser", descZh: "飞书 / X / LinkedIn 等网页直接登录", descEn: "Open Feishu, X or LinkedIn live", kind: "browser" },
+  ];
+
+  const handleCard = async (c: (typeof cards)[number]) => {
+    if (c.kind === "upload") {
+      fileRef.current?.click();
+      return;
+    }
+    if (c.kind === "browser") {
+      setConnectedLocal((prev) => (prev.includes("browser") ? prev : [...prev, "browser"]));
+      return;
+    }
+    setConnecting(c.id);
+    try {
+      await onStartOAuth(c.id);
+    } finally {
+      setConnecting(null);
+    }
+  };
+
   return (
-    <>
-      <Status title={tr("我听成这样", "Here's what I heard")} sub={tr("读错了就直接跟它说", "If it's wrong, just tell it")} stage={made.stage} />
-      <div className="retelling">
-        <p className="heard">{made.retelling.heard}</p>
-
-        <p className="sub">{tr("我听出你心里有这几个声音", "I hear these voices in you")}</p>
-        <ul className="roles">
-          {made.retelling.roles.map((r, i) => (
-            <li key={r.id}>
-              <span className="face" style={{ background: faceColour(i) }} />
-              <span>
-                <b>{r.label}</b>
-                <span>{r.loud_when}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        <article className="note">
-          <h3>{tr("什么时候不打扰你", "When not to disturb you")}</h3>
-          {made.quiet_understood}
-        </article>
-        <details className="note">
-          <summary>{tr("它的身份（技术信息）", "Its identity (technical)")}</summary>
-          <p className="addr">{made.identity.npub}</p>
-          <p className="addr">{made.identity.eth_address}</p>
-        </details>
-        <p className="sub">{made.retelling.promise}</p>
+    <div className="tv2-ob-shell wide">
+      <div className="tv2-ob-dots" aria-hidden="true">
+        <span />
+        <span className="active" />
       </div>
-      <div className="actions">
-        <button className="primary" disabled={busy} onClick={onEnter}>
-          {busy ? tr("它正在想…", "Thinking…") : tr("开始聊", "Start talking")}
+      <h1 className="tv2-ob-title center">
+        {tr("我需要了解你，才能帮助你", "Connect what matters so I can help")}
+      </h1>
+      <p className="tv2-ob-sub center">
+        {tr(
+          "我会用你连接的数据构建专属记忆，随时都可以在对话里新增或断开。",
+          "I use your connected sources to build your private memory. You can add or remove any anytime.",
+        )}
+      </p>
+      {made.retelling.heard && (
+        <p className="tv2-ob-heard">“{made.retelling.heard}”</p>
+      )}
+
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept=".txt,.md,.markdown,.json,.eml,.mbox,.ics,.csv"
+        hidden
+        onChange={async (e) => {
+          const list = e.target.files;
+          if (!list || list.length === 0) return;
+          setConnecting("upload");
+          try {
+            const files: { name: string; text: string }[] = [];
+            for (const f of Array.from(list).slice(0, 8)) {
+              files.push({ name: f.name, text: await f.text() });
+            }
+            await onUploadFiles(files);
+            setConnectedLocal((prev) => (prev.includes("upload") ? prev : [...prev, "upload"]));
+          } finally {
+            setConnecting(null);
+            if (fileRef.current) fileRef.current.value = "";
+          }
+        }}
+      />
+
+      <div className="tv2-ob-grid">
+        {cards.map((c) => {
+          const isDone = connectedLocal.includes(c.id);
+          const isBusy = connecting === c.id;
+          return (
+            <div key={c.id} className={`tv2-ob-card${isDone ? " done" : ""}`}>
+              <div className="tv2-ob-card-top">
+                <span className="tv2-ob-card-ico" aria-hidden="true">{c.icon}</span>
+                <div>
+                  <strong>{tr(c.titleZh, c.titleEn)}</strong>
+                  <span>{tr(c.descZh, c.descEn)}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`tv2-ob-card-btn${isDone ? " done" : ""}`}
+                disabled={busy || isBusy}
+                onClick={() => void handleCard(c)}
+              >
+                {isBusy
+                  ? tr("正在打开…", "Opening…")
+                  : isDone
+                    ? tr("✓ 已就绪", "✓ Ready")
+                    : c.kind === "upload"
+                      ? tr("选择文件", "Upload")
+                      : c.kind === "browser"
+                        ? tr("启用", "Enable")
+                        : tr("连接", "Connect")}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="tv2-ob-privacy">
+        {tr(
+          "你的数据会被加密，仅用于服务你，绝不会分享给他人。",
+          "Your data is encrypted and used solely for your Twin — never shared.",
+        )}
+      </p>
+
+      <div className="tv2-ob-actions center">
+        <button
+          type="button"
+          className="tv2-ob-primary"
+          disabled={busy}
+          onClick={() => onEnter(connectedLocal.length > 0)}
+        >
+          {busy
+            ? tr("正在进入分身…", "Opening your Twin…")
+            : connectedLocal.length > 0
+              ? tr("进入我的分身 →", "Enter my Twin →")
+              : tr("先跳过，直接开始聊 →", "Skip for now & start chatting →")}
         </button>
       </div>
-    </>
+    </div>
   );
 }
 

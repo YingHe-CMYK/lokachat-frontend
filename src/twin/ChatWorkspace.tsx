@@ -34,6 +34,7 @@ export default function ChatWorkspace({
   onQuickConnect,
   onExitApp,
   onRunAgent,
+  onTriggerBrief,
   onOpenCloudBrowser,
   onInlineAction,
   onAttachFiles,
@@ -64,6 +65,7 @@ export default function ChatWorkspace({
   onQuickConnect: (scope: QuickConnectScope) => void;
   onExitApp: () => void;
   onRunAgent: (prompt: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
+  onTriggerBrief: () => Promise<void>;
   onOpenCloudBrowser: () => void;
   onInlineAction: (action: AgentInlineAction) => Promise<void>;
   onAttachFiles: (files: { name: string; text: string }[]) => Promise<void>;
@@ -80,6 +82,8 @@ export default function ChatWorkspace({
   const [voiceHint, setVoiceHint] = useState("");
   const [activeCatId, setActiveCatId] = useState<string>("");
   const [followupsOpen, setFollowupsOpen] = useState(false);
+  const [peopleGuideOpen, setPeopleGuideOpen] = useState(false);
+  const [briefBusy, setBriefBusy] = useState(false);
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -457,12 +461,6 @@ export default function ChatWorkspace({
       )}
 
       <div ref={streamRef} className="tv2-stream" role="log" aria-label={tr("对话记录", "Conversation")}>
-        {thread.messages.length === 0 && !live && (
-          <div className="tv2-empty-chat">
-            {tr("随便说一句你最近在忙的事，分身会边聊边认识你。", "Share what you're working on — your Twin learns as you talk.")}
-          </div>
-        )}
-
         {thread.messages.map((m, idx) => {
           const isMine = m.kind === "said_by_user";
           const showRecall = !isMine && !live && idx === lastTwinIdx && recallIds.length > 0;
@@ -621,6 +619,93 @@ export default function ChatWorkspace({
             </div>
           </div>
         )}
+        {!activeApp && thread.messages.length <= 2 && agentRuns.length === 0 && !live && (
+          <div className="tv2-msg">
+            <div className="tv2-starter-card">
+              <p className="tv2-starter-lead">
+                {tr(
+                  "可以从下面的一件小事开始，也可以直接告诉我你想做什么。",
+                  "Start with one of these, or just tell me what you're working on.",
+                )}
+              </p>
+              <div className="tv2-starter-list">
+                <button
+                  type="button"
+                  className="tv2-starter-item"
+                  disabled={busy}
+                  onClick={() =>
+                    sendWithVoiceSync(
+                      tr(
+                        "先跟我讲讲，在你的记忆和视角里，你目前了解到的我是什么样的？",
+                        "Tell me what you know about me so far from my profile and memory.",
+                      ),
+                    )
+                  }
+                >
+                  <span className="tv2-starter-ico" aria-hidden="true">🪞</span>
+                  <span className="tv2-starter-copy">
+                    <strong>{tr("看看分身眼中的你", "See yourself through your Twin")}</strong>
+                    <span>{tr("听分身讲讲，目前它对你的了解与判断", "Hear what your Twin has learned about you so far")}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="tv2-starter-item"
+                  disabled={busy || briefBusy}
+                  onClick={async () => {
+                    setBriefBusy(true);
+                    try {
+                      await onTriggerBrief();
+                    } finally {
+                      setBriefBusy(false);
+                    }
+                  }}
+                >
+                  <span className="tv2-starter-ico" aria-hidden="true">📅</span>
+                  <span className="tv2-starter-copy">
+                    <strong>{tr("今天的安排，帮你理清楚", "Plan today clearly")}</strong>
+                    <span>{tr("整合邮件、日程与待跟进事项，立刻生成今日简报", "Combine emails, calendar, and follow-ups into a daily brief")}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="tv2-starter-item"
+                  disabled={busy}
+                  onClick={() => {
+                    setPeopleGuideOpen(true);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <span className="tv2-starter-ico" aria-hidden="true">🔍</span>
+                  <span className="tv2-starter-copy">
+                    <strong>{tr("帮我找人 · 拓展关键人脉", "Find people & warm outreach")}</strong>
+                    <span>{tr("找投资人、项目方、合作伙伴或早期用户，并直接联系", "Search investors, founders, partners, or beta users & reach out")}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="tv2-starter-item"
+                  disabled={busy}
+                  onClick={() =>
+                    sendWithVoiceSync(
+                      tr(
+                        "我想深入研究一个行业方向，先问我 2 个问题帮我明确调研重点吧。",
+                        "I want to deep-dive into an industry topic — ask me 2 quick questions to scope it.",
+                      ),
+                    )
+                  }
+                >
+                  <span className="tv2-starter-ico" aria-hidden="true">🔬</span>
+                  <span className="tv2-starter-copy">
+                    <strong>{tr("一起深入研究一个方向", "Deep-dive a topic together")}</strong>
+                    <span>{tr("每周弄懂一个关键问题，帮你摸清行业与竞品", "Research markets, papers, or competitors step by step")}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {error && <p className="t-err" style={{ textAlign: "center" }}>{error}</p>}
         {speechStatusLine && (
           <p className="t-muted" style={{ textAlign: "center", fontSize: 12.5 }}>{speechStatusLine}</p>
@@ -628,6 +713,88 @@ export default function ChatWorkspace({
       </div>
 
       <div className="tv2-composer-dock">
+        {peopleGuideOpen && (
+          <div className="tv2-lessie-guide" role="region" aria-label={tr("找人引导", "People search guide")}>
+            <div className="tv2-lessie-head">
+              <strong>{tr("🔍 找人模式 · 告诉我你想找谁", "🔍 People Search · Who are you looking for?")}</strong>
+              <button
+                type="button"
+                className="tv2-lessie-close"
+                aria-label={tr("关闭", "Close")}
+                onClick={() => setPeopleGuideOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="tv2-lessie-sub">
+              {tr(
+                "说清目标角色、行业或阶段（例如「AI Infra 种子轮投资人」），分身会全网检索、核验联系方式并帮你起草外联消息。",
+                "Describe the role, domain, or stage — your Twin will search across the web, verify contacts, and draft outreach.",
+              )}
+            </p>
+            <div className="tv2-lessie-examples">
+              {[
+                {
+                  zh: "帮我找关注 AI 基础设施或 DePIN 的种子轮投资人",
+                  en: "Find seed investors backing AI infrastructure or DePIN",
+                },
+                {
+                  zh: "帮我找正在做 AI Agent 的早期项目创始人",
+                  en: "Find early-stage founders building AI Agents",
+                },
+                {
+                  zh: "帮我找愿意试用开发者工具的海外独立开发者",
+                  en: "Find indie developers abroad who test new dev tools",
+                },
+              ].map((ex, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="tv2-lessie-chip"
+                  disabled={busy}
+                  onClick={() => {
+                    setPeopleGuideOpen(false);
+                    sendWithVoiceSync(tr(ex.zh, ex.en));
+                  }}
+                >
+                  {tr(ex.zh, ex.en)} ↗
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="tv2-skill-bar">
+          <button
+            type="button"
+            className={`tv2-skill-pill${peopleGuideOpen ? " active" : ""}`}
+            disabled={busy}
+            onClick={() => {
+              setPeopleGuideOpen((v) => !v);
+              inputRef.current?.focus();
+            }}
+          >
+            <span aria-hidden="true">🔍</span>
+            <span>{tr("找人", "Find people")}</span>
+          </button>
+          <button
+            type="button"
+            className="tv2-skill-pill"
+            disabled={busy || briefBusy}
+            onClick={async () => {
+              setBriefBusy(true);
+              try {
+                await onTriggerBrief();
+              } finally {
+                setBriefBusy(false);
+              }
+            }}
+          >
+            <span aria-hidden="true">📋</span>
+            <span>{briefBusy ? tr("生成简报中…", "Generating…") : tr("今日简报", "Daily brief")}</span>
+          </button>
+        </div>
+
         <form className="tv2-composer" onSubmit={submit}>
           <input
             ref={fileInputRef}
