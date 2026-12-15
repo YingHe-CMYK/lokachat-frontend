@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { tr } from "../i18n";
 import type { CloudBrowserSession } from "./agentApi";
 
@@ -18,10 +18,32 @@ export default function CloudBrowserPanel({
   onCloseSession: () => void;
 }) {
   const [urlInput, setUrlInput] = useState(session?.current_url ?? "https://www.linkedin.com/feed/");
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastPostedUrlRef = useRef<string>("");
 
   useEffect(() => {
-    if (session?.current_url) setUrlInput(session.current_url);
+    if (session?.current_url) {
+      setUrlInput(session.current_url);
+      if (session.current_url !== lastPostedUrlRef.current) {
+        lastPostedUrlRef.current = session.current_url;
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: "navigate", url: session.current_url },
+          "*",
+        );
+      }
+    }
   }, [session?.current_url]);
+
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data && ev.data.type === "loka-browser-url" && typeof ev.data.url === "string") {
+        lastPostedUrlRef.current = ev.data.url;
+        setUrlInput(ev.data.url);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
 
   const isTakeover = session?.status === "needs_takeover";
   const providerBadge =
@@ -41,6 +63,8 @@ export default function CloudBrowserPanel({
             const raw = urlInput.trim();
             if (!raw) return;
             const target = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+            lastPostedUrlRef.current = target;
+            iframeRef.current?.contentWindow?.postMessage({ type: "navigate", url: target }, "*");
             onNavigate(target);
           }}
         >
@@ -75,6 +99,7 @@ export default function CloudBrowserPanel({
       <div className="tv2-browser-viewport">
         {session?.live_view_url ? (
           <iframe
+            ref={iframeRef}
             src={session.live_view_url}
             title={tr("分身云端实时浏览器", "Twin Live Cloud Browser")}
             className="tv2-browser-iframe"

@@ -11,6 +11,7 @@ import { EcoAppGlyph } from "./AppDiscoverPopover";
 import { ProactiveAuthCard, type QuickConnectScope } from "./ProactiveAuthModal";
 import { type AgentInlineAction, type AgentRunResult } from "./agentApi";
 import type { ProactiveFollowup } from "./proactiveApi";
+import RichMarkdown from "./RichMarkdown";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -266,8 +267,13 @@ export default function ChatWorkspace({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = draft.trim();
-    if (!text || busy) return;
+    const raw = draft.trim();
+    if (!raw || busy) return;
+    const text =
+      peopleGuideOpen && !/(找|find|search)/i.test(raw)
+        ? tr(`帮我找：${raw}`, `Find people: ${raw}`)
+        : raw;
+    setPeopleGuideOpen(false);
     setDraft("");
     sendWithVoiceSync(text);
   };
@@ -466,7 +472,9 @@ export default function ChatWorkspace({
           const showRecall = !isMine && !live && idx === lastTwinIdx && recallIds.length > 0;
           return (
             <div key={idx} className={`tv2-msg${isMine ? " mine" : ""}`}>
-              <div className="tv2-bubble">{m.text}</div>
+              <div className="tv2-bubble">
+                {isMine ? m.text : <RichMarkdown text={m.text} />}
+              </div>
               {(!isMine && !live && idx === lastTwinIdx && (showRecall || canSpeak)) && (
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   {showRecall && (
@@ -514,7 +522,9 @@ export default function ChatWorkspace({
               </div>
             )}
             <div className="tv2-msg">
-              <div className="tv2-bubble">{live.reply || tr("…", "…")}</div>
+              <div className="tv2-bubble">
+                {live.reply ? <RichMarkdown text={live.reply} /> : tr("…", "…")}
+              </div>
             </div>
           </>
         )}
@@ -555,7 +565,11 @@ export default function ChatWorkspace({
                         ))}
                       </div>
                     )}
-                    {run.answer && <div className="tv2-agent-answer">{run.answer}</div>}
+                    {run.answer && (
+                      <div className="tv2-agent-answer">
+                        <RichMarkdown text={run.answer} />
+                      </div>
+                    )}
                     {run.actions && run.actions.length > 0 && (
                       <div className="tv2-filter-row" style={{ marginTop: 10 }}>
                         {run.actions.map((act, idx) => {
@@ -587,7 +601,9 @@ export default function ChatWorkspace({
                     )}
                   </div>
                 ) : (
-                  <div className="tv2-bubble">{run.answer || tr("…", "…")}</div>
+                  <div className="tv2-bubble">
+                    {run.answer ? <RichMarkdown text={run.answer} /> : tr("…", "…")}
+                  </div>
                 )}
               </div>
             </React.Fragment>
@@ -713,57 +729,6 @@ export default function ChatWorkspace({
       </div>
 
       <div className="tv2-composer-dock">
-        {peopleGuideOpen && (
-          <div className="tv2-lessie-guide" role="region" aria-label={tr("找人引导", "People search guide")}>
-            <div className="tv2-lessie-head">
-              <strong>{tr("🔍 找人模式 · 告诉我你想找谁", "🔍 People Search · Who are you looking for?")}</strong>
-              <button
-                type="button"
-                className="tv2-lessie-close"
-                aria-label={tr("关闭", "Close")}
-                onClick={() => setPeopleGuideOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <p className="tv2-lessie-sub">
-              {tr(
-                "说清目标角色、行业或阶段（例如「AI Infra 种子轮投资人」），分身会全网检索、核验联系方式并帮你起草外联消息。",
-                "Describe the role, domain, or stage — your Twin will search across the web, verify contacts, and draft outreach.",
-              )}
-            </p>
-            <div className="tv2-lessie-examples">
-              {[
-                {
-                  zh: "帮我找关注 AI 基础设施或 DePIN 的种子轮投资人",
-                  en: "Find seed investors backing AI infrastructure or DePIN",
-                },
-                {
-                  zh: "帮我找正在做 AI Agent 的早期项目创始人",
-                  en: "Find early-stage founders building AI Agents",
-                },
-                {
-                  zh: "帮我找愿意试用开发者工具的海外独立开发者",
-                  en: "Find indie developers abroad who test new dev tools",
-                },
-              ].map((ex, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="tv2-lessie-chip"
-                  disabled={busy}
-                  onClick={() => {
-                    setPeopleGuideOpen(false);
-                    sendWithVoiceSync(tr(ex.zh, ex.en));
-                  }}
-                >
-                  {tr(ex.zh, ex.en)} ↗
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <div className="tv2-skill-bar">
           <button
             type="button"
@@ -823,7 +788,9 @@ export default function ChatWorkspace({
             placeholder={
               activeApp
                 ? tr(activeApp.placeholderZh, activeApp.placeholderEn)
-                : tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")
+                : peopleGuideOpen
+                  ? tr("找人模式：输入目标角色、赛道或阶段（如：AI / Web3 种子轮投资人）…", "People Search: enter role, domain, or stage (e.g. AI / Web3 seed investors)…")
+                  : tr("和分身聊点什么，或直接说「帮我找 AI 种子轮投资人」…", "Message your Twin, or ask to find investors, partners, or users…")
             }
             disabled={busy}
           />
