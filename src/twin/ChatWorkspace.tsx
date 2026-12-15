@@ -668,7 +668,7 @@ export default function ChatWorkspace({
           );
         })}
 
-        {!activeApp && thread.messages.length <= 2 && agentRuns.length === 0 && !live && (
+        {!activeApp && thread.messages.length === 0 && agentRuns.length === 0 && !live && (
           <div className="tv2-msg">
             <div className="tv2-starter-card">
               <p className="tv2-starter-lead">
