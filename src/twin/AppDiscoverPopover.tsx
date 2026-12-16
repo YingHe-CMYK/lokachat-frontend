@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { tr } from "../i18n";
 import { ECO_APPS, appDisplayName, type EcoApp } from "./ecoApps";
 
@@ -219,64 +220,66 @@ export default function AppDiscoverPopover({
         </div>
       )}
 
-      {pendingAuthApp && (
-        <div
-          className="tv2-auth-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={tr(`授权「${pendingAuthApp.nameZh}」应用`, `Authorize ${pendingAuthApp.nameEn}`)}
-          onClick={() => setPendingAuthApp(null)}
-        >
-          <div className="tv2-auth-modal" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="t-icon-btn tv2-auth-close"
-              onClick={() => setPendingAuthApp(null)}
-              aria-label={tr("关闭", "Close")}
-            >
-              ×
-            </button>
+      {pendingAuthApp &&
+        createPortal(
+          <div
+            className="tv2-auth-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr(`授权「${pendingAuthApp.nameZh}」应用`, `Authorize ${pendingAuthApp.nameEn}`)}
+            onClick={() => setPendingAuthApp(null)}
+          >
+            <div className="tv2-auth-modal" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="t-icon-btn tv2-auth-close"
+                onClick={() => setPendingAuthApp(null)}
+                aria-label={tr("关闭", "Close")}
+              >
+                ×
+              </button>
 
-            <div className="tv2-auth-logos">
-              <span className="tv2-auth-loka-badge">
-                <i />
-              </span>
-              <span className="tv2-auth-arrows" aria-hidden="true">›››</span>
-              <EcoAppGlyph app={pendingAuthApp} size={48} />
+              <div className="tv2-auth-logos">
+                <span className="tv2-auth-loka-badge">
+                  <i />
+                </span>
+                <span className="tv2-auth-arrows" aria-hidden="true">›››</span>
+                <EcoAppGlyph app={pendingAuthApp} size={48} />
+              </div>
+
+              <h3>
+                {tr(`授权「${pendingAuthApp.nameZh}」应用`, `Authorize "${pendingAuthApp.nameEn}"`)}
+              </h3>
+              <p className="tv2-auth-sub">
+                {tr(
+                  `授权后，${pendingAuthApp.nameZh} 将接入你的分身上下文，可在「设置 → 应用管理」中随时撤销`,
+                  `Once authorized, ${pendingAuthApp.nameEn} connects to your Twin context. Revoke anytime in Settings.`,
+                )}
+              </p>
+
+              <div className="tv2-auth-perms">
+                {pendingAuthApp.permissions.map((perm, idx) => (
+                  <div key={idx} className="tv2-auth-perm-item">
+                    <strong>{tr(perm.titleZh, perm.titleEn)}</strong>
+                    <span>{tr(perm.descZh, perm.descEn)}</span>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="tv2-btn primary tv2-auth-confirm"
+                onClick={confirmAuth}
+              >
+                {tr("确认授权", "Confirm authorization")}
+              </button>
+              <small className="tv2-auth-foot">
+                {tr("预览授权模式 · 完整 OAuth / 权限细粒度配置将在下周接入", "Preview authorization · Full OAuth & scoped permissions coming next week")}
+              </small>
             </div>
-
-            <h3>
-              {tr(`授权「${pendingAuthApp.nameZh}」应用`, `Authorize "${pendingAuthApp.nameEn}"`)}
-            </h3>
-            <p className="tv2-auth-sub">
-              {tr(
-                `授权后，${pendingAuthApp.nameZh} 将接入你的分身上下文，可在「设置 → 应用管理」中随时撤销`,
-                `Once authorized, ${pendingAuthApp.nameEn} connects to your Twin context. Revoke anytime in Settings.`,
-              )}
-            </p>
-
-            <div className="tv2-auth-perms">
-              {pendingAuthApp.permissions.map((perm, idx) => (
-                <div key={idx} className="tv2-auth-perm-item">
-                  <strong>{tr(perm.titleZh, perm.titleEn)}</strong>
-                  <span>{tr(perm.descZh, perm.descEn)}</span>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              className="tv2-btn primary tv2-auth-confirm"
-              onClick={confirmAuth}
-            >
-              {tr("确认授权", "Confirm authorization")}
-            </button>
-            <small className="tv2-auth-foot">
-              {tr("预览授权模式 · 完整 OAuth / 权限细粒度配置将在下周接入", "Preview authorization · Full OAuth & scoped permissions coming next week")}
-            </small>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.querySelector(".tv2-root") || document.body,
+        )}
 
       {authToast && (
         <div className="tv2-auth-toast" role="status" aria-live="polite">

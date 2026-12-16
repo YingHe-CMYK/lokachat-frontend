@@ -5,26 +5,26 @@
    light, and additive light on white is a grey smudge. */
 
 .twin-root {
-  --void: #030509;
-  --panel: #0a0f17;
-  --panel2: #0e1520;
-  --glass: rgba(13, 20, 31, 0.78);
-  --line: rgba(130, 165, 215, 0.14);
-  --line2: rgba(130, 165, 215, 0.24);
-  --glow: rgba(120, 175, 255, 0.62);
-  --fg: #e8eef6;
-  --muted: #8190a4;
-  --dim: #4b5768;
-  --listen: #6fe3bd;
-  --speak: #9cc0ff;
-  --think: #b9a6ff;
-  --busy: #f2c94c;
-  --ok: #3ecf8e;
-  --red: #e5484d;
+  --void: #f7f8fc;
+  --panel: #ffffff;
+  --panel2: #f1f5f9;
+  --glass: rgba(255, 255, 255, 0.86);
+  --line: rgba(15, 23, 42, 0.1);
+  --line2: rgba(15, 23, 42, 0.18);
+  --glow: rgba(37, 99, 235, 0.32);
+  --fg: #0f172a;
+  --muted: #64748b;
+  --dim: #94a3b8;
+  --listen: #059669;
+  --speak: #2563eb;
+  --think: #6d28d9;
+  --busy: #d97706;
+  --ok: #10b981;
+  --red: #dc2626;
   --f-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --f-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  color-scheme: dark;
+  color-scheme: light;
   position: fixed;
   inset: 0;
   background: var(--void);
@@ -67,7 +67,9 @@
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: radial-gradient(90% 80% at 50% 38%, #0b1320 0%, #060a11 55%, var(--void) 100%);
+  background:
+    radial-gradient(70% 60% at 50% 24%, rgba(59, 130, 246, 0.06), transparent 72%),
+    #ffffff;
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr) 0;
   grid-template-rows: 46px minmax(0, 1fr);

@@ -24,11 +24,11 @@ function LokaMark() {
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
         <path
           d="M7 5v11a3 3 0 0 0 3 3h8"
-          stroke="#eef3fc"
+          stroke="#1e3a8a"
           strokeWidth="2.6"
           strokeLinecap="round"
         />
-        <circle cx="16.5" cy="8.5" r="3.2" fill="#7cb8ff" />
+        <circle cx="16.5" cy="8.5" r="3.2" fill="#2563eb" />
       </svg>
     </span>
   );
@@ -385,7 +385,7 @@ export default function TwinEntry() {
       clientId={config.client_id || undefined}
       config={{
         loginMethods: ["email", "google", "github"],
-        appearance: { theme: "dark", accentColor: "#7cb8ff" },
+        appearance: { theme: "light", accentColor: "#2563eb" },
         embeddedWallets: { ethereum: { createOnLogin: "off" } },
       }}
     >

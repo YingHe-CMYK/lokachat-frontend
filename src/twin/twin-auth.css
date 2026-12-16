@@ -1,25 +1,25 @@
-/* Loka Twin Auth Gate — Sapphire & Pearl Dark Glass (isolated from global src/style.css) */
+/* Loka Twin Auth Gate — Pearl White & Sapphire Light Theme (eliminates dark flash on reload) */
 
 .tv2-auth-shell {
-  --auth-bg: #05070e;
-  --auth-card: rgba(13, 18, 32, 0.82);
-  --auth-input: rgba(8, 12, 23, 0.88);
-  --auth-ink: #f1f5fd;
-  --auth-sub: #94a3bd;
-  --auth-muted: #647490;
-  --auth-line: rgba(148, 178, 232, 0.14);
-  --auth-line-strong: rgba(148, 178, 232, 0.28);
-  --auth-accent: #7cb8ff;
+  --auth-bg: #f7f8fc;
+  --auth-card: #ffffff;
+  --auth-input: #f8fafc;
+  --auth-ink: #0f172a;
+  --auth-sub: #475569;
+  --auth-muted: #94a3b8;
+  --auth-line: rgba(15, 23, 42, 0.1);
+  --auth-line-strong: rgba(15, 23, 42, 0.18);
+  --auth-accent: #2563eb;
 
-  color-scheme: dark;
+  color-scheme: light;
   position: fixed;
   inset: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(640px 420px at 50% 18%, rgba(88, 140, 255, 0.14), transparent 70%),
-    radial-gradient(520px 360px at 80% 82%, rgba(139, 124, 246, 0.08), transparent 72%),
+    radial-gradient(640px 420px at 50% 14%, rgba(59, 130, 246, 0.08), transparent 70%),
+    radial-gradient(520px 360px at 80% 84%, rgba(99, 102, 241, 0.06), transparent 72%),
     var(--auth-bg);
   color: var(--auth-ink);
   font: 14.5px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
@@ -71,9 +71,9 @@
   border-radius: 9px;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, rgba(124, 184, 255, 0.22), rgba(124, 184, 255, 0.06));
-  border: 1px solid rgba(124, 184, 255, 0.28);
-  box-shadow: 0 4px 16px rgba(56, 114, 255, 0.18);
+  background: linear-gradient(145deg, #eff6ff, #dbeafe);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
 }
 
 .tv2-auth-brand-text {
@@ -84,7 +84,7 @@
 
 .tv2-auth-brand-text strong {
   font-size: 16px;
-  font-weight: 640;
+  font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--auth-ink);
 }
@@ -106,19 +106,20 @@
   padding: 0 13px;
   border-radius: 999px;
   border: 1px solid var(--auth-line);
-  background: rgba(18, 25, 44, 0.72);
+  background: #ffffff;
   color: var(--auth-sub);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
   transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
 }
 
 .tv2-auth-topbar .lang-switch:hover {
   border-color: var(--auth-line-strong);
   color: var(--auth-ink);
-  background: rgba(28, 38, 64, 0.85);
+  background: #f8fafc;
 }
 
 /* Centered stage */
@@ -136,11 +137,7 @@
   border-radius: 22px;
   background: var(--auth-card);
   border: 1px solid var(--auth-line);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 20px 56px rgba(15, 23, 42, 0.08);
   display: grid;
   gap: 22px;
 }
@@ -177,7 +174,7 @@
   padding: 0 16px;
   border-radius: 12px;
   border: 1px solid var(--auth-line-strong);
-  background: rgba(24, 32, 54, 0.72);
+  background: #ffffff;
   color: var(--auth-ink);
   font-size: 14.5px;
   font-weight: 550;
@@ -186,12 +183,13 @@
   justify-content: center;
   gap: 10px;
   cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
 }
 
 .tv2-auth-oauth:hover:not(:disabled) {
-  background: rgba(34, 46, 76, 0.9);
-  border-color: rgba(148, 178, 232, 0.42);
+  background: #f8fafc;
+  border-color: rgba(37, 99, 235, 0.35);
 }
 
 .tv2-auth-oauth:active:not(:disabled) {
@@ -245,11 +243,11 @@
   height: 46px;
   padding: 0 14px;
   border-radius: 12px;
-  border: 1px solid var(--auth-line);
+  border: 1px solid var(--auth-line-strong);
   background: var(--auth-input);
   color: var(--auth-ink);
   font-size: 14.5px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
 }
 
 .tv2-auth-input::placeholder {
@@ -258,8 +256,9 @@
 
 .tv2-auth-input:focus {
   outline: none;
-  border-color: rgba(124, 184, 255, 0.65);
-  box-shadow: 0 0 0 3px rgba(124, 184, 255, 0.16);
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.65);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .tv2-auth-input.is-code {
@@ -271,28 +270,28 @@
   padding-left: 20px;
 }
 
-/* Pearl-white primary button */
+/* Sapphire primary button */
 .tv2-auth-primary {
   width: 100%;
   height: 46px;
   padding: 0 18px;
   border-radius: 12px;
-  background: #f2f6ff;
-  color: #070b14;
+  background: #2563eb;
+  color: #ffffff;
   font-size: 14.5px;
-  font-weight: 620;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   transition: background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
-  box-shadow: 0 6px 20px rgba(242, 246, 255, 0.12);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.22);
 }
 
 .tv2-auth-primary:hover:not(:disabled) {
-  background: #ffffff;
-  box-shadow: 0 8px 24px rgba(242, 246, 255, 0.2);
+  background: #1d4ed8;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.28);
 }
 
 .tv2-auth-primary:active:not(:disabled) {
@@ -336,9 +335,9 @@
 .tv2-auth-alert {
   padding: 10px 13px;
   border-radius: 10px;
-  background: rgba(244, 102, 114, 0.12);
-  border: 1px solid rgba(244, 102, 114, 0.28);
-  color: #fda4af;
+  background: #fef2f2;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: #b91c1c;
   font-size: 13px;
   line-height: 1.45;
 }
@@ -358,7 +357,7 @@
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  border: 2.5px solid rgba(124, 184, 255, 0.18);
+  border: 2.5px solid rgba(37, 99, 235, 0.18);
   border-top-color: var(--auth-accent);
   animation: tv2-auth-spin 0.8s linear infinite;
 }

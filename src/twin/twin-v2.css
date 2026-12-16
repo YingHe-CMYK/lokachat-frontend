@@ -5619,11 +5619,92 @@
   color: #b45309 !important;
 }
 
+.tv2-root .tv2-auth-backdrop {
+  background: rgba(15, 23, 42, 0.36) !important;
+  backdrop-filter: blur(6px);
+}
+
 .tv2-root .tv2-auth-modal {
   background: #ffffff !important;
   border: 1px solid rgba(15, 23, 42, 0.12) !important;
   color: #0f172a !important;
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18) !important;
+}
+
+.tv2-root .tv2-auth-modal h3 {
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-auth-sub {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-auth-loka-badge {
+  background: linear-gradient(145deg, #eff6ff, #dbeafe) !important;
+  border: 1px solid rgba(37, 99, 235, 0.28) !important;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14) !important;
+}
+
+.tv2-root .tv2-auth-loka-badge i {
+  background: #2563eb !important;
+  box-shadow: 0 0 12px rgba(37, 99, 235, 0.55) !important;
+}
+
+.tv2-root .tv2-auth-arrows {
+  color: #94a3b8 !important;
+}
+
+.tv2-root .tv2-auth-perms {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+
+.tv2-root .tv2-auth-perm-item strong {
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-auth-perm-item span {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-auth-modal .tv2-search {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+
+.tv2-root button.tv2-auth-confirm {
+  background: #2563eb !important;
+  border: 1px solid #2563eb !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.22) !important;
+}
+
+.tv2-root button.tv2-auth-confirm:hover:not(:disabled) {
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+}
+
+.tv2-root .tv2-auth-foot {
+  color: #94a3b8 !important;
+}
+
+.tv2-root .tv2-auth-toast {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22) !important;
+}
+
+.tv2-root button.tv2-app-return-btn {
+  background: #f8fafc !important;
+  border-top: 1px solid rgba(15, 23, 42, 0.08) !important;
+  color: #475569 !important;
+}
+
+.tv2-root button.tv2-app-return-btn:hover {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
 }
 
 /* ═══════════ Memory Sea: Pearl White Page + Rounded Deep-Indigo 3D Showcase ═══════════ */
