@@ -84,5 +84,21 @@ export function createProactiveApi(
       const data = await r.json();
       return data.followup as ProactiveFollowup;
     },
+
+    async sendFeedback(body: {
+      card_id: string;
+      verdict: "up" | "down" | "correct";
+      correction?: string;
+      card_title?: string;
+      card_kind?: string;
+    }): Promise<{ ok: boolean }> {
+      const r = await fetch(`${base}/feedback`, {
+        method: "POST",
+        headers: await headers(),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`proactive feedback ${r.status}`);
+      return (await r.json()) as { ok: boolean };
+    },
   };
 }

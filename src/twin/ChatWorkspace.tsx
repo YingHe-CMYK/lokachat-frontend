@@ -13,6 +13,7 @@ import { type AgentInlineAction, type AgentRunResult } from "./agentApi";
 import type { ProactiveFollowup } from "./proactiveApi";
 import RichMarkdown from "./RichMarkdown";
 import InlinePeopleCard from "./InlinePeopleCard";
+import ProactiveCard from "./ProactiveCard";
 import { tr } from "../i18n";
 
 export default function ChatWorkspace({
@@ -39,6 +40,7 @@ export default function ChatWorkspace({
   onRunAgent,
   onFetchPeopleSuggestions,
   onTriggerBrief,
+  onProactiveFeedback,
   onOpenCloudBrowser,
   onInlineAction,
   onAttachFiles,
@@ -72,6 +74,12 @@ export default function ChatWorkspace({
   onRunAgent: (prompt: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onFetchPeopleSuggestions: () => Promise<string[]>;
   onTriggerBrief: () => Promise<void>;
+  onProactiveFeedback: (
+    cardId: string,
+    verdict: "up" | "down" | "correct",
+    correction?: string,
+    meta?: { title: string; kind: string },
+  ) => Promise<void>;
   onOpenCloudBrowser: (url?: string) => void;
   onInlineAction: (action: AgentInlineAction) => Promise<void>;
   onAttachFiles: (files: { name: string; text: string }[]) => Promise<void>;
@@ -524,6 +532,19 @@ export default function ChatWorkspace({
                   onDraftForPerson={handleDraftForPerson}
                   onOpenInBrowser={(u) => onOpenCloudBrowser(u)}
                 />
+              )}
+              {m.kind === "replied_by_twin" && m.proactive_cards && m.proactive_cards.length > 0 && (
+                <div className="tv2-pro-cards-stack">
+                  {m.proactive_cards.map((card) => (
+                    <ProactiveCard
+                      key={card.id}
+                      card={card}
+                      onExecute={(prompt) => sendWithVoiceSync(prompt)}
+                      onFeedback={onProactiveFeedback}
+                      onOpenBrowser={(u) => onOpenCloudBrowser(u)}
+                    />
+                  ))}
+                </div>
               )}
               {(!isMine && !live && idx === lastTwinIdx && (showRecall || canSpeak)) && (
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

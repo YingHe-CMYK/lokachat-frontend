@@ -1446,6 +1446,16 @@ export default function TwinScreen() {
                   if (nextThread && activeSessionRef.current === "main") setThread(nextThread);
                   await refreshProactive();
                 }}
+                onProactiveFeedback={async (cardId, verdict, correction, meta) => {
+                  if (!proactiveApi) return;
+                  await proactiveApi.sendFeedback({
+                    card_id: cardId,
+                    verdict,
+                    correction,
+                    card_title: meta?.title,
+                    card_kind: meta?.kind,
+                  }).catch(() => undefined);
+                }}
                 onOpenCloudBrowser={(u) => void handleOpenCloudBrowser(u)}
                 onInlineAction={async (act) => {
                   if (act.type === "oauth" && act.scope && agentApi) {

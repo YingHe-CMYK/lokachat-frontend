@@ -5747,6 +5747,241 @@
   background: #1d4ed8;
 }
 
+/* ═══════════ Fix #1: ThoughtsPanel z-index above chat stream ═══════════ */
+.tv2-root .tv2-chat-head {
+  position: relative;
+  z-index: 30;
+}
+
+.tv2-root .t-thoughts-wrap {
+  position: relative;
+  z-index: 40;
+}
+
+.tv2-root .t-thoughts-pop {
+  z-index: 80 !important;
+}
+
+/* ═══════════ Fix #2: Active EcoApp (LokaWorld) Pearl White Light Theme ═══════════ */
+.tv2-root .tv2-app-active-pill {
+  background: #eff6ff !important;
+  border: 1px solid rgba(37, 99, 235, 0.22) !important;
+  color: #1e40af !important;
+}
+
+.tv2-root .tv2-app-active-main,
+.tv2-root .tv2-app-active-exit {
+  color: #1e40af !important;
+}
+
+.tv2-root .tv2-app-stage-bar {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+}
+
+.tv2-root .tv2-app-stage-bar strong {
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-app-stage-bar .tv2-source-link,
+.tv2-root .tv2-app-stage-bar .tv2-inline-link {
+  color: #2563eb !important;
+}
+
+.tv2-root .tv2-app-hero-title,
+.tv2-root .tv2-app-hero h2,
+.tv2-root .tv2-app-hero strong {
+  color: #0f172a !important;
+}
+
+.tv2-root .tv2-app-hero p,
+.tv2-root .tv2-app-hero span {
+  color: #475569 !important;
+}
+
+.tv2-root .tv2-app-cat-tabs {
+  background: #eef2f7 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+
+.tv2-root .tv2-app-cat-tab {
+  color: #475569 !important;
+  background: transparent !important;
+}
+
+.tv2-root .tv2-app-cat-tab.active {
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+}
+
+.tv2-root .tv2-app-prompt-pill {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #334155 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.tv2-root .tv2-app-prompt-pill:hover:not(:disabled) {
+  background: #eff6ff !important;
+  border-color: rgba(37, 99, 235, 0.35) !important;
+  color: #1d4ed8 !important;
+}
+
+/* ═══════════ Fix #3: Proactive Interactive Cards (Radar / Next-Step / Feedback) ═══════════ */
+.tv2-root .tv2-pro-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  width: 100%;
+  max-width: 620px;
+}
+
+.tv2-root .tv2-pro-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tv2-root .tv2-pro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv2-root .tv2-pro-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+}
+
+.tv2-root .tv2-pro-card.kind-radar .tv2-pro-badge {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.22);
+}
+
+.tv2-root .tv2-pro-card.kind-opportunity .tv2-pro-badge {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+.tv2-root .tv2-pro-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.tv2-root .tv2-pro-why {
+  margin: 0;
+  font-size: 12.5px;
+  color: #2563eb;
+  line-height: 1.5;
+}
+
+.tv2-root .tv2-pro-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.tv2-root .tv2-pro-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.tv2-root .tv2-pro-exec {
+  padding: 6px 13px !important;
+  font-size: 12.5px !important;
+  border-radius: 999px !important;
+}
+
+.tv2-root .tv2-pro-votes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tv2-root .tv2-pro-vote {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.tv2-root .tv2-pro-vote:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.2);
+  color: #0f172a;
+}
+
+.tv2-root .tv2-pro-vote.active.up {
+  background: #ecfdf5;
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #047857;
+  font-weight: 600;
+}
+
+.tv2-root .tv2-pro-vote.active.down {
+  background: #fef2f2;
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.tv2-root .tv2-pro-vote.active {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.32);
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.tv2-root .tv2-pro-corr-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tv2-root .tv2-pro-corr-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12.5px;
+}
+
 @media (max-width: 640px) {
   .tv2-ob-grid { grid-template-columns: 1fr; }
   .tv2-ob-shell { padding: 24px 18px; margin: 12px; }

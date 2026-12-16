@@ -101,6 +101,17 @@ export type InlinePersonItem = {
   evidenceEn?: string;
   warm?: string | null;
 };
+export type ProactiveCardItem = {
+  id: string;
+  kind: "radar" | "next_step" | "opportunity" | "brief" | string;
+  badge?: string;
+  title: string;
+  why?: string;
+  summary?: string;
+  source_url?: string | null;
+  action_label?: string;
+  action_prompt?: string;
+};
 export type ChatSessionSummary = {
   id: string;
   title: string;
@@ -121,6 +132,7 @@ export type ThreadMessage =
       why_not: string | null;
       people?: InlinePersonItem[] | null;
       people_query?: string | null;
+      proactive_cards?: ProactiveCardItem[] | null;
     }
   | {
       kind: "said_by_twin";
