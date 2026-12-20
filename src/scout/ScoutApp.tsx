@@ -3,6 +3,7 @@ import { LangSwitch, tr, useLang } from "../i18n";
 import {
   createScoutApi,
   extractCompaniesFromCsv,
+  type ScoutBrowserSession,
   type ScoutConnectedSource,
   type ScoutCuratedList,
   type ScoutDirectoryPerson,
@@ -11,6 +12,7 @@ import {
   type ScoutRoom,
   type ScoutSearchResponse,
 } from "./scoutApi";
+import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
 import "./scout.css";
 
 type RoleTab = "featured" | "founders" | "investors" | "deals" | "developers" | "researchers";
@@ -209,10 +211,17 @@ export default function ScoutApp({
   const [pSaving, setPSaving] = useState(false);
 
   // Twin auto-learn OAuth sources
+  const [twinId, setTwinId] = useState("");
   const [connectedSources, setConnectedSources] = useState<ScoutConnectedSource[]>([]);
   const [memoryCount, setMemoryCount] = useState(0);
   const [connectingScope, setConnectingScope] = useState<string | null>(null);
   const [oauthToast, setOauthToast] = useState("");
+
+  // Optional slide-over Cloud Browser drawer
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [browserSession, setBrowserSession] = useState<ScoutBrowserSession | null>(null);
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const [browserError, setBrowserError] = useState("");
 
   // Messages modal (invitation-based 2-way chat)
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -242,6 +251,7 @@ export default function ScoutApp({
   const loadSources = useCallback(async () => {
     try {
       const s = await api.getSources();
+      if (s.twin_id) setTwinId(s.twin_id);
       setConnectedSources(s.connected || []);
       setMemoryCount(s.memory_count || 0);
     } catch {
@@ -468,6 +478,56 @@ export default function ScoutApp({
     const saved = await api.saveProfile({ role: "", goal: "", recent_query: "", connection_domains: [] });
     setProfile(saved);
     void loadDirectory();
+  };
+
+  const openInCloudBrowser = async (targetUrl: string) => {
+    const clean = (targetUrl || "").trim();
+    if (!clean) return;
+    setSelectedPerson(null);
+    setBrowserOpen(true);
+    setBrowserBusy(true);
+    setBrowserError("");
+    try {
+      let tid = twinId;
+      if (!tid) {
+        const s = await api.getSources();
+        tid = s.twin_id;
+        setTwinId(tid);
+      }
+      const sess = browserSession
+        ? await api.browserAction(tid, "navigate", clean)
+        : await api.startBrowser(tid, clean);
+      setBrowserSession(sess);
+    } catch {
+      setBrowserError(
+        tr(
+          "云端浏览器当前未能启动，请检查 Steel 服务或直接在新标签页打开。",
+          "Cloud browser could not start right now — you can open the link directly in a new tab.",
+        ),
+      );
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const toggleBrowserTakeover = async () => {
+    if (!twinId || !browserSession) return;
+    setBrowserBusy(true);
+    try {
+      const action = browserSession.status === "human_takeover" ? "takeover_resume" : "takeover_start";
+      const sess = await api.browserAction(twinId, action);
+      setBrowserSession(sess);
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const closeCloudBrowser = () => {
+    setBrowserOpen(false);
+    if (twinId && browserSession) {
+      void api.closeBrowser(twinId);
+      setBrowserSession(null);
+    }
   };
 
   const handleConnectSource = async (scope: string) => {
@@ -823,14 +883,26 @@ export default function ScoutApp({
                               ? tr("公开 X 账号 · 可发站内私密邀请", "Public X route · Private invite ready")
                               : tr("暂无直连邮箱 · 可生成一次性邀请链接站内私信", "No verified email yet · Send via private invite")}
                       </span>
-                      <button
-                        type="button"
-                        className="scout-submit"
-                        style={{ padding: "7px 16px", fontSize: 13.5 }}
-                        onClick={() => setOpenInlineId(inlineOpen ? null : m.id)}
-                      >
-                        {inlineOpen ? tr("收起", "Close") : tr("发消息", "Message")}
-                      </button>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {(m.linkedin || m.x || m.source_url) && (
+                          <button
+                            type="button"
+                            className="scout-pill-btn"
+                            style={{ padding: "7px 13px", fontSize: 13 }}
+                            onClick={() => void openInCloudBrowser(m.linkedin || m.x || m.source_url)}
+                          >
+                            🌐 {tr("云浏览器打开", "Open in Browser")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="scout-submit"
+                          style={{ padding: "7px 16px", fontSize: 13.5 }}
+                          onClick={() => setOpenInlineId(inlineOpen ? null : m.id)}
+                        >
+                          {inlineOpen ? tr("收起", "Close") : tr("发消息", "Message")}
+                        </button>
+                      </div>
                     </div>
 
                     {inlineOpen && (
@@ -1158,6 +1230,19 @@ export default function ScoutApp({
               {selectedPerson.x && (
                 <a href={selectedPerson.x} target="_blank" rel="noreferrer">X ↗</a>
               )}
+              {(selectedPerson.linkedin || selectedPerson.x || selectedPerson.source || selectedPerson.website) && (
+                <button
+                  type="button"
+                  className="scout-link-btn"
+                  onClick={() =>
+                    void openInCloudBrowser(
+                      selectedPerson.linkedin || selectedPerson.x || selectedPerson.source || selectedPerson.website,
+                    )
+                  }
+                >
+                  🌐 {tr("在云浏览器打开", "Open in Browser")}
+                </button>
+              )}
             </div>
 
             <small style={{ display: "block", fontSize: 12, color: "#657b90", marginBottom: 14 }}>
@@ -1476,6 +1561,17 @@ export default function ScoutApp({
           </div>
         </div>
       )}
+
+      {/* ── Slide-over Built-in Cloud Browser Drawer ── */}
+      <ScoutBrowserDrawer
+        open={browserOpen}
+        session={browserSession}
+        busy={browserBusy}
+        error={browserError}
+        onNavigate={openInCloudBrowser}
+        onTakeoverToggle={toggleBrowserTakeover}
+        onClose={closeCloudBrowser}
+      />
     </div>
   );
 }

@@ -53,6 +53,17 @@ export interface ScoutSourcesResponse {
   connected: ScoutConnectedSource[];
 }
 
+export interface ScoutBrowserSession {
+  session_id: string;
+  twin_id: string;
+  provider: string;
+  status: string;
+  current_url: string;
+  live_view_url: string | null;
+  needs_takeover_reason?: string | null;
+  error?: string | null;
+}
+
 export interface ScoutEvidenceMatch {
   rank: string;
   id: string;
@@ -235,6 +246,39 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
         headers: await authHeaders(getToken),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    },
+
+    async startBrowser(twinId: string, url: string): Promise<ScoutBrowserSession> {
+      const r = await fetch(`/api/twin/v1/twins/${encodeURIComponent(twinId)}/browser/session`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ url }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { session: ScoutBrowserSession };
+      return data.session;
+    },
+
+    async browserAction(
+      twinId: string,
+      action: "navigate" | "takeover_start" | "takeover_resume" | "close",
+      url?: string,
+    ): Promise<ScoutBrowserSession> {
+      const r = await fetch(`/api/twin/v1/twins/${encodeURIComponent(twinId)}/browser/action`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ action, url }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { session: ScoutBrowserSession };
+      return data.session;
+    },
+
+    async closeBrowser(twinId: string): Promise<void> {
+      await fetch(`/api/twin/v1/twins/${encodeURIComponent(twinId)}/browser/session`, {
+        method: "DELETE",
+        headers: await authHeaders(getToken),
+      }).catch(() => undefined);
     },
   };
 }
