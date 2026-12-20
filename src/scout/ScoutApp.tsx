@@ -3,6 +3,7 @@ import { LangSwitch, tr, useLang } from "../i18n";
 import {
   createScoutApi,
   extractCompaniesFromCsv,
+  type ScoutConnectedSource,
   type ScoutCuratedList,
   type ScoutDirectoryPerson,
   type ScoutEvidenceMatch,
@@ -148,6 +149,15 @@ const EXAMPLE_PROMPTS: Record<RoleTab, { en: string; zh: string; tagEn: string; 
 
 const PERSONALIZE_ROLES = ["Founder", "Investor", "Engineer", "Growth lead", "Researcher"] as const;
 
+const TWIN_SOURCES: { scope: string; labelEn: string; labelZh: string }[] = [
+  { scope: "mail", labelEn: "Gmail", labelZh: "Gmail 邮箱" },
+  { scope: "git", labelEn: "GitHub", labelZh: "GitHub" },
+  { scope: "notion", labelEn: "Notion", labelZh: "Notion" },
+  { scope: "calendar", labelEn: "Calendar", labelZh: "Google 日历" },
+  { scope: "gdrive", labelEn: "Drive", labelZh: "Google Drive" },
+  { scope: "slack", labelEn: "Slack", labelZh: "Slack" },
+];
+
 export default function ScoutApp({
   getToken,
   onLogout,
@@ -198,6 +208,12 @@ export default function ScoutApp({
   const [pStatus, setPStatus] = useState("");
   const [pSaving, setPSaving] = useState(false);
 
+  // Twin auto-learn OAuth sources
+  const [connectedSources, setConnectedSources] = useState<ScoutConnectedSource[]>([]);
+  const [memoryCount, setMemoryCount] = useState(0);
+  const [connectingScope, setConnectingScope] = useState<string | null>(null);
+  const [oauthToast, setOauthToast] = useState("");
+
   // Messages modal (invitation-based 2-way chat)
   const [inboxOpen, setInboxOpen] = useState(false);
   const [rooms, setRooms] = useState<ScoutRoom[]>([]);
@@ -217,8 +233,19 @@ export default function ScoutApp({
       setPRole(data.profile.role || "");
       setPGoal(data.profile.goal || "");
       setPDomains(data.profile.connection_domains || []);
+      if (typeof data.memory_count === "number") setMemoryCount(data.memory_count);
     } catch {
       /* ignore transient offline error */
+    }
+  }, [api]);
+
+  const loadSources = useCallback(async () => {
+    try {
+      const s = await api.getSources();
+      setConnectedSources(s.connected || []);
+      setMemoryCount(s.memory_count || 0);
+    } catch {
+      /* ignore */
     }
   }, [api]);
 
@@ -238,8 +265,23 @@ export default function ScoutApp({
 
   useEffect(() => {
     void loadDirectory();
+    void loadSources();
     void loadRooms();
-  }, [loadDirectory, loadRooms]);
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("connected");
+    if (connected) {
+      setOauthToast(
+        tr(
+          `✓ 已连接 ${connected}，你的分身正在后台持续学习并优化找人推荐`,
+          `✓ Connected ${connected} — your Twin is learning in the background to sharpen matches`,
+        ),
+      );
+      params.delete("connected");
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", nextUrl);
+      window.setTimeout(() => setOauthToast(""), 6000);
+    }
+  }, [loadDirectory, loadSources, loadRooms]);
 
   // Poll rooms every 5s when Messages modal is open
   useEffect(() => {
@@ -428,6 +470,26 @@ export default function ScoutApp({
     void loadDirectory();
   };
 
+  const handleConnectSource = async (scope: string) => {
+    setConnectingScope(scope);
+    setPStatus("");
+    try {
+      const res = await api.connectSource(scope);
+      if (res.configured && res.url) {
+        window.location.href = res.url;
+        return;
+      }
+      setPStatus(
+        tr(
+          "该数据源的一键 OAuth 暂未在服务端配置。",
+          "One-click OAuth for this source is not configured on the server yet.",
+        ),
+      );
+    } finally {
+      setConnectingScope(null);
+    }
+  };
+
   const handleCsvUpload = async (file: File) => {
     const text = await file.text();
     const comps = extractCompaniesFromCsv(text);
@@ -506,6 +568,11 @@ export default function ScoutApp({
 
       {/* ── Main Content ── */}
       <main className={`scout-main${isResultsMode ? " results-mode" : ""}`}>
+        {oauthToast && (
+          <div className="scout-lead-note" style={{ maxWidth: 650, margin: "0 auto 16px", background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>
+            {oauthToast}
+          </div>
+        )}
         {/* Hero & Search Composer */}
         <div className="scout-hero">
           {!isResultsMode && (
@@ -689,7 +756,17 @@ export default function ScoutApp({
                       <span className="scout-rank">{m.rank}</span>
                     </div>
 
-                    <span className="scout-topic-tag">{m.topic_tag}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "12px 0 8px" }}>
+                      <span className="scout-topic-tag" style={{ margin: 0 }}>{m.topic_tag}</span>
+                      {m.warm_path && (
+                        <span
+                          className="scout-topic-tag"
+                          style={{ margin: 0, background: "#ecfdf5", color: "#047857" }}
+                        >
+                          🤝 {m.warm_path}
+                        </span>
+                      )}
+                    </div>
                     <p className="scout-evidence-text">{m.evidence}</p>
 
                     <div className="scout-source-row">
@@ -1168,6 +1245,52 @@ export default function ScoutApp({
                 marginBottom: 14,
               }}
             />
+
+            <div style={{ padding: 14, borderRadius: 15, background: "#eef5fc", border: "1px solid #d6e6f5", marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+                  {tr("连接工作数据源 · 让分身自动持续学习", "Auto-learn from your work (Twin 15D Memory)")}
+                </span>
+                <small style={{ fontSize: 11.5, color: "#376594", fontWeight: 500 }}>
+                  {tr(`${memoryCount} 条记忆 · 每 10 分钟同步`, `${memoryCount} memories · auto-syncs`)}
+                </small>
+              </div>
+              <p style={{ fontSize: 12.5, color: "#516982", marginBottom: 10 }}>
+                {tr(
+                  "授权后，分身会在后台持续学习你的项目、人脉与风格，自动优化找人排序、标出邮件暖关系并定制开场白。",
+                  "Your Twin quietly learns your projects, email warm paths, and voice in the background to sharpen matches & openers.",
+                )}
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                {TWIN_SOURCES.map((src) => {
+                  const conn = connectedSources.find((c) => c.scope === src.scope);
+                  const busy = connectingScope === src.scope;
+                  return (
+                    <button
+                      key={src.scope}
+                      type="button"
+                      className="scout-pill-btn"
+                      disabled={busy}
+                      style={
+                        conn
+                          ? { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#047857", padding: "6px 12px", fontSize: 12.5 }
+                          : { background: "#ffffff", padding: "6px 12px", fontSize: 12.5 }
+                      }
+                      onClick={() => void handleConnectSource(src.scope)}
+                      title={conn ? `${conn.account} — click to reconnect` : undefined}
+                    >
+                      <span>
+                        {busy
+                          ? tr("跳转中…", "Connecting…")
+                          : conn
+                            ? `✓ ${tr(src.labelZh, src.labelEn)}`
+                            : `+ ${tr(src.labelZh, src.labelEn)}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div style={{ padding: 14, borderRadius: 15, background: "#f0f5fa", marginBottom: 16 }}>
               <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>

@@ -32,9 +32,25 @@ export interface ScoutCuratedList {
 
 export interface ScoutDirectoryResponse {
   profile: ScoutProfile;
+  memory_count?: number;
+  memory_hint?: string;
   total: number;
   lists: ScoutCuratedList[];
   people: ScoutDirectoryPerson[];
+}
+
+export interface ScoutConnectedSource {
+  scope: string;
+  account: string;
+  synced_at?: string | null;
+  item_count?: number;
+}
+
+export interface ScoutSourcesResponse {
+  twin_id: string;
+  memory_count: number;
+  providers: Record<string, boolean>;
+  connected: ScoutConnectedSource[];
 }
 
 export interface ScoutEvidenceMatch {
@@ -58,6 +74,7 @@ export interface ScoutEvidenceMatch {
   website: string;
   contact_route: "email" | "linkedin" | "x" | "none";
   origin: "live" | "directory";
+  warm_path?: string;
 }
 
 export interface ScoutSearchResponse {
@@ -123,6 +140,22 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
       const r = await fetch(`${API_BASE}/directory`, { headers: await authHeaders(getToken) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return (await r.json()) as ScoutDirectoryResponse;
+    },
+
+    async getSources(): Promise<ScoutSourcesResponse> {
+      const r = await fetch(`${API_BASE}/sources`, { headers: await authHeaders(getToken) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as ScoutSourcesResponse;
+    },
+
+    async connectSource(scope: string): Promise<{ configured: boolean; url: string | null; error?: string | null }> {
+      const r = await fetch(`${API_BASE}/sources/${encodeURIComponent(scope)}/connect`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ return_origin: window.location.origin }),
+      });
+      if (!r.ok) return { configured: false, url: null, error: `HTTP ${r.status}` };
+      return (await r.json()) as { configured: boolean; url: string | null; error?: string | null };
     },
 
     async saveProfile(body: Partial<ScoutProfile>): Promise<ScoutProfile> {
