@@ -36,6 +36,8 @@ export interface AgentInlineAction {
 }
 
 export interface AgentRunResult {
+  sessionId: string;
+  queued?: boolean;
   id: string;
   prompt: string;
   steps: AgentTraceStep[];
@@ -141,11 +143,11 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
       const dec = new TextDecoder();
       let buf = "";
       let currentEvent = "message";
+      let answered = false;
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
+        buf += done ? dec.decode() + "\n" : dec.decode(value, { stream: true });
         const lines = buf.split("\n");
         buf = lines.pop() ?? "";
         for (const rawLine of lines) {
@@ -154,22 +156,22 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
           if (line.startsWith("event:")) {
             currentEvent = line.slice(6).trim();
           } else if (line.startsWith("data:")) {
-            try {
-              const payload = JSON.parse(line.slice(5).trim());
-              if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
-              else if (currentEvent === "workspace") handlers.onWorkspace(payload);
-              else if (currentEvent === "answer") {
-                handlers.onAnswer(
-                  String(payload.text || ""),
-                  Array.isArray(payload.actions) ? (payload.actions as AgentInlineAction[]) : undefined,
-                );
+            const payload = JSON.parse(line.slice(5).trim());
+            if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
+            else if (currentEvent === "workspace") handlers.onWorkspace(payload);
+            else if (currentEvent === "answer" && !answered) {
+              if (typeof payload?.text !== "string" || !payload.text.trim()) {
+                throw new Error("Empty agent answer");
               }
-            } catch {
-              // ignore malformed chunk
+              answered = true;
+              handlers.onAnswer(payload.text, Array.isArray(payload.actions) ? payload.actions : undefined);
             }
           }
         }
+        if (done || answered) break;
       }
+      if (!answered) throw new Error("Agent stream closed before answer");
+      await reader.cancel().catch(() => undefined);
     },
   };
 }

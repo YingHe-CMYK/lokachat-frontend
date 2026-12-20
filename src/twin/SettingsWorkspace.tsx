@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import type { TwinPushController } from "./useTwinPush";
 import type { ProactiveSettings } from "./proactiveApi";
+import { DiagnosticDownload } from "./TwinDiagnostics";
 import VisitorPreview from "./VisitorPreview";
 import { lang, setLang, tr } from "../i18n";
 
@@ -257,6 +258,7 @@ export default function SettingsWorkspace({
               简体中文
             </button>
             <span style={{ flex: 1 }} />
+            <DiagnosticDownload />
             <button type="button" className="tv2-btn" onClick={onSwitchTwin}>
               {tr("切换分身 / 退出", "Switch Twin / Sign out")}
             </button>

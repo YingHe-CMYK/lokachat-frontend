@@ -1,5 +1,6 @@
 import ExperienceIdentity from "./ExperienceIdentity";
 import TwinEntry from "./twin/TwinEntry";
+import { installTwinDiagnostics, TwinErrorBoundary } from "./twin/TwinDiagnostics";
 import Workspace from "./board/Board";
 import React, { useEffect, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
@@ -441,6 +442,10 @@ function Bootstrap() {
     </PrivyProvider>
   );
 }
+const twinPage = ["/", "/twin", "/twin/profile"].includes(location.pathname) &&
+  !new URLSearchParams(location.search).has("identity");
+if (twinPage) installTwinDiagnostics();
+
 createRoot(document.getElementById("root")!).render(
   <LangRoot>
     {() =>
@@ -448,8 +453,8 @@ createRoot(document.getElementById("root")!).render(
         ? <ExperienceIdentity />
         : location.pathname === "/design"
           ? <div className="h5-phone"><Workspace /></div>
-          : ["/", "/twin", "/twin/profile"].includes(location.pathname)
-            ? <TwinEntry />
+          : twinPage
+            ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
             : <Bootstrap />
     }
   </LangRoot>,

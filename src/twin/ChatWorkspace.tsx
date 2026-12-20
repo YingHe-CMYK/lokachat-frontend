@@ -19,6 +19,8 @@ import { tr } from "../i18n";
 export default function ChatWorkspace({
   twinId,
   twinName,
+  drafts,
+  sessionId,
   thread,
   mode,
   level,
@@ -53,6 +55,8 @@ export default function ChatWorkspace({
 }: {
   twinId: string;
   twinName?: string;
+  drafts: Map<string, string>;
+  sessionId: string;
   thread: Thread;
   mode: OrbMode;
   level?: number;
@@ -91,7 +95,11 @@ export default function ChatWorkspace({
   onTogglePanel: () => void;
 }) {
   const { client } = useTwinSession();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => drafts.get(sessionId) ?? "");
+  useEffect(() => {
+    if (draft) drafts.set(sessionId, draft);
+    else drafts.delete(sessionId);
+  }, [draft, drafts, sessionId]);
   const [recallIds, setRecallIds] = useState<string[]>([]);
   const [voiceHint, setVoiceHint] = useState("");
   const [activeCatId, setActiveCatId] = useState<string>("");
@@ -613,7 +621,9 @@ export default function ChatWorkspace({
                       <div className="tv2-agent-trace-head">
                         <span className="tv2-proactive-auth-badge">
                           <i />
-                          {run.running
+                          {run.queued
+                            ? tr("等待上一条回复…", "Waiting for the previous reply…")
+                            : run.running
                             ? tr("分身正在思考与执行…", "Twin thinking…")
                             : tr(`已调用 ${run.steps.length} 个工具`, `Used ${run.steps.length} tool(s)`)}
                         </span>

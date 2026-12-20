@@ -3,7 +3,7 @@ import React from "react";
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const pattern =
-    /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>()]+|(?:linkedin\.com|x\.com|twitter\.com|github\.com)\/[^\s<>()|,;]+)/gi;
+    /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>()，。；！？、：“”‘’（）「」【】]+|(?:linkedin\.com|x\.com|twitter\.com|github\.com)\/[^\s<>()|,;，。；！？、：“”‘’（）「」【】]+)/gi;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;

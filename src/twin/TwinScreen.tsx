@@ -36,6 +36,7 @@ import TwinProfile from "./TwinProfile";
 import TwinOverviewDrawer from "./TwinOverviewDrawer";
 import ThoughtsPanel from "./ThoughtsPanel";
 import VisitorPreview from "./VisitorPreview";
+import { traceChat } from "./TwinDiagnostics";
 import ChatWorkspace from "./ChatWorkspace";
 import MemoryWorkspace from "./MemoryWorkspace";
 import ContactsWorkspace from "./ContactsWorkspace";
@@ -241,7 +242,11 @@ export default function TwinScreen() {
   const [browserExpanded, setBrowserExpanded] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string>("main");
   const activeSessionRef = useRef<string>("main");
-  activeSessionRef.current = activeSessionId;
+  const threadRequest = useRef(0);
+  const sessionRequest = useRef(0);
+  const draftStore = useRef(new Map<string, string>()).current;
+  const sessionQueues = useRef(new Map<string, Promise<void>>());
+  const completedRuns = useRef(new Map<string, Set<string>>());
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [browserSession, setBrowserSession] = useState<CloudBrowserSession | null>(() =>
     new URLSearchParams(location.search).get("panel") === "browser"
@@ -307,70 +312,94 @@ export default function TwinScreen() {
     }
   }, [phase, twinId, refreshProactive]);
 
+  // Only the newest read of the selected chat may replace the visible history.
+  const refreshThread = useCallback(async (id: string, sid: string) => {
+    if (activeSessionRef.current !== sid) return;
+    const request = ++threadRequest.current;
+    const completed = new Set(completedRuns.current.get(sid));
+    const next = await client.messages(id, undefined, sid).catch((error) => {
+      if (request === threadRequest.current) throw error;
+      return null;
+    });
+    if (!next) return;
+    if (request !== threadRequest.current || activeSessionRef.current !== sid) return;
+    traceChat("history");
+    setThread(next);
+    if (completed.size) {
+      setAgentRuns((prev) => prev.filter((r) => !completed.has(r.id)));
+      completedRuns.current.delete(sid);
+    }
+  }, [client]);
+
   // Whenever a proactive push arrives over WebSocket, reload the active chat thread & follow-ups
   useEffect(() => {
     if (!push.latestEvent || !twinId) return;
-    client.messages(twinId, undefined, activeSessionRef.current).then(setThread).catch(() => undefined);
+    void refreshThread(twinId, activeSessionRef.current).catch(() => undefined);
     void refreshProactive();
-  }, [push.latestEvent?.id, twinId, client, refreshProactive]);
+  }, [push.latestEvent?.id, twinId, refreshThread, refreshProactive]);
 
 
   const refreshSessions = useCallback(async (id: string) => {
     try {
+      const request = ++sessionRequest.current;
       const res = await client.sessions(id);
+      if (request !== sessionRequest.current) return;
       const remote = res.sessions ?? [];
       setSessions((prev) => {
-        const curId = activeSessionRef.current;
-        if (curId && curId !== "main" && !remote.some((s) => s.id === curId)) {
-          const existing = prev.find((s) => s.id === curId);
-          if (existing) return [remote[0], existing, ...remote.slice(1)].filter(Boolean);
-        }
-        return remote;
+        const local = prev.filter((s) => s.turns === 0 && s.id !== "main" &&
+          (s.id === activeSessionRef.current || draftStore.has(s.id) || sessionQueues.current.has(s.id)) &&
+          !remote.some((item) => item.id === s.id));
+        return [...local, ...remote];
       });
     } catch {
       /* ignore when offline */
     }
-  }, [client]);
+  }, [client, draftStore]);
 
-  const load = useCallback(async (id: string, session?: string) => {
-    const sid = session ?? "main";
-    const [next, onto, seen, sess] = await Promise.all([
-      client.messages(id, undefined, sid),
+  const load = useCallback(async (id: string) => {
+    const [, onto, seen] = await Promise.all([
+      refreshThread(id, activeSessionRef.current),
       client.ontology(id).catch(() => null),
       client.sources(id).catch(() => null),
-      client.sessions(id).catch(() => null),
+      refreshSessions(id),
     ]);
-    setThread(next);
     if (onto) setRoles(onto.roles);
     setSources(seen ? seen.sources : []);
-    if (sess) setSessions(sess.sessions ?? []);
     setPhase("thread");
-  }, [client]);
+  }, [client, refreshThread, refreshSessions]);
+
+  const selectSession = useCallback((sid: string) => {
+    if (activeSessionRef.current !== sid) {
+      traceChat("select");
+      ++threadRequest.current;
+      activeSessionRef.current = sid;
+      setActiveSessionId(sid);
+      setThread((cur) => cur ? { ...cur, messages: [] } : cur);
+    }
+    setError("");
+    setSection("chat");
+  }, []);
 
   const switchSession = useCallback(async (sid: string) => {
     if (!twinId) return;
-    setActiveSessionId(sid);
-    setAgentRuns([]);
-    setSection("chat");
+    selectSession(sid);
     try {
-      const next = await client.messages(twinId, undefined, sid);
-      setThread(next);
+      await refreshThread(twinId, sid);
     } catch {
-      setThread((cur) => (cur ? { ...cur, messages: [] } : cur));
+      if (activeSessionRef.current === sid) {
+        setError(tr("加载对话失败，请重新选择该对话。", "Could not load chat. Select it again to retry."));
+      }
     }
-  }, [client, twinId]);
+  }, [twinId, selectSession, refreshThread]);
 
   const startNewSession = useCallback(() => {
-    const sid = `s_${Date.now().toString(36)}`;
-    setActiveSessionId(sid);
-    setAgentRuns([]);
-    setSection("chat");
-    setThread((cur) => (cur ? { ...cur, messages: [] } : cur));
+    const sid = "s_" + crypto.randomUUID();
+    selectSession(sid);
     setSessions((prev) => [
       { id: sid, title: tr("新对话", "New chat"), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), turns: 0 },
       ...prev.filter((s) => s.id !== sid),
     ]);
-  }, []);
+  }, [selectSession]);
 
   // While it is reading something in the background, look in on it every few seconds; when a
   // reading finishes, what it learned is on the desk, so the desk is refreshed with it.
@@ -651,6 +680,7 @@ export default function TwinScreen() {
   };
 
   const startOver = () => {
+    draftStore.clear();
     localStorage.removeItem(savedTwin);
     sessionStorage.removeItem(draftKey);
     if (!logout) {
@@ -1151,11 +1181,23 @@ export default function TwinScreen() {
     prompt: string,
     opts?: { onReplyReady?: (reply: string) => void },
   ) => {
+    if (!agentApi || !twinId) return;
+    traceChat("send");
     const currentSid = activeSessionId;
-    const runId = `run_${Date.now()}`;
-    setAgentRuns((prev) => [...prev, { id: runId, prompt, steps: [], answer: "", running: true }]);
-    setMode("think");
-    if (!agentApi) return;
+    const runId = crypto.randomUUID();
+    // Keep follow-ups in submission order, including the history the model sees.
+    const queues = sessionQueues.current;
+    const previous = queues.get(currentSid);
+    let release!: () => void;
+    const slot = new Promise<void>((resolve) => { release = resolve; });
+    queues.set(currentSid, slot);
+    setAgentRuns((prev) => [...prev, {
+      id: runId, sessionId: currentSid, prompt, steps: [], answer: "", running: true, queued: !!previous,
+    }]);
+    if (previous) {
+      await previous;
+      setAgentRuns((prev) => prev.map((r) => r.id === runId ? { ...r, queued: false } : r));
+    }
     try {
       await agentApi.runAgentStream(
         prompt,
@@ -1173,6 +1215,7 @@ export default function TwinScreen() {
             );
           },
           onWorkspace: (payload) => {
+            if (activeSessionRef.current !== currentSid) return;
             if (payload.mode === "results" && payload.search) {
               const s = payload.search as LiveSearchResult;
               setLatestSearch(s);
@@ -1206,30 +1249,27 @@ export default function TwinScreen() {
             }
           },
           onAnswer: (text, actions) => {
+            traceChat("answer");
             setAgentRuns((prev) =>
               prev.map((r) => (r.id === runId ? { ...r, answer: text, actions, running: false } : r)),
             );
-            opts?.onReplyReady?.(text);
+            if (activeSessionRef.current === currentSid) opts?.onReplyReady?.(text);
             void refreshProactive();
-            if ((!actions || actions.length === 0) && twinId) {
+            if (!actions?.length) {
+              const completed = completedRuns.current.get(currentSid) ?? new Set<string>();
+              completed.add(runId);
+              completedRuns.current.set(currentSid, completed);
               if (activeSessionRef.current === currentSid) {
-                client
-                  .messages(twinId, undefined, currentSid)
-                  .then((nextThread) => {
-                    if (activeSessionRef.current === currentSid) {
-                      setThread(nextThread);
-                      setAgentRuns((prev) => prev.filter((r) => r.id !== runId));
-                    }
-                  })
-                  .catch(() => undefined);
+                void refreshThread(twinId, currentSid).catch(() => undefined);
               }
-              void refreshSessions(twinId);
             }
+            void refreshSessions(twinId);
           },
         },
         currentSid,
       );
     } catch {
+      traceChat("stream-error");
       setAgentRuns((prev) =>
         prev.map((r) =>
           r.id === runId
@@ -1242,8 +1282,8 @@ export default function TwinScreen() {
         ),
       );
     } finally {
-      setMode("listen");
-      setAgentRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, running: false } : r)));
+      if (queues.get(currentSid) === slot) queues.delete(currentSid);
+      release();
     }
   };
 
@@ -1270,6 +1310,7 @@ export default function TwinScreen() {
 
   // Standalone Sapphire & Pearl Dark Glass Workspace aligned with Product Layout!
   if (phase === "thread" && thread && twinId && !profilePage) {
+    const visibleRuns = agentRuns.filter((r) => r.sessionId === activeSessionId);
     return (
       <div className="tv2-root">
         <nav className="tv2-rail" aria-label={tr("工作台导航", "Workspace")}>
@@ -1399,10 +1440,13 @@ export default function TwinScreen() {
           {section === "chat" && (
             <div className={`tv2-chat-split${panelOpen && panelView === "browser" ? " with-panel" : ""}${browserExpanded && panelOpen && panelView === "browser" ? " browser-expanded" : ""}`}>
               <ChatWorkspace
+                key={activeSessionId}
+                drafts={draftStore}
+                sessionId={activeSessionId}
                 twinId={twinId}
                 twinName={tr("我的分身", "My Twin")}
                 thread={thread}
-                mode={mode}
+                mode={visibleRuns.some((run) => run.running) ? "think" : mode}
                 level={level}
                 busy={busy}
                 live={live}
@@ -1410,7 +1454,7 @@ export default function TwinScreen() {
                 latestSearch={latestSearch}
                 panelOpen={panelOpen}
                 activeApp={activeApp}
-                agentRuns={agentRuns}
+                agentRuns={visibleRuns}
                 followups={followups}
                 onPatchFollowup={async (fid, patch) => {
                   if (!proactiveApi) return;
@@ -1442,8 +1486,7 @@ export default function TwinScreen() {
                   }
                   if (!proactiveApi) return;
                   await proactiveApi.triggerBrief("morning");
-                  const nextThread = await client.messages(twinId, undefined, "main").catch(() => null);
-                  if (nextThread && activeSessionRef.current === "main") setThread(nextThread);
+                  await refreshThread(twinId, "main").catch(() => undefined);
                   await refreshProactive();
                 }}
                 onProactiveFeedback={async (cardId, verdict, correction, meta) => {
@@ -1656,10 +1699,8 @@ export default function TwinScreen() {
               onTriggerBrief={async (kind) => {
                 if (!proactiveApi || !twinId) return;
                 await proactiveApi.triggerBrief(kind);
-                const nextThread = await client.messages(twinId).catch(() => null);
-                if (nextThread) setThread(nextThread);
+                await switchSession("main");
                 await refreshProactive();
-                setSection("chat");
               }}
               onSwitchTwin={startOver}
             />
