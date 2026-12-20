@@ -19,14 +19,8 @@ type AuthConfig =
 function LokaMark() {
   return (
     <span className="tv2-auth-mark" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M7 5v11a3 3 0 0 0 3 3h8"
-          stroke="#1e3a8a"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-        <circle cx="16.5" cy="8.5" r="3.2" fill="#2563eb" />
+      <svg width="20" height="20" viewBox="0 0 26 26" fill="none" stroke="#234766" strokeWidth="3">
+        <path d="M3 3v10q0 10 10 10h10M10 3v10q0 3 3 3h10M17 3v6h6" />
       </svg>
     </span>
   );
@@ -74,14 +68,76 @@ function Gate({ children }: { children: React.ReactNode }) {
         <a className="tv2-auth-brand" href="/twin">
           <LokaMark />
           <span className="tv2-auth-brand-text">
-            <strong>Loka</strong>
-            <span>Twin</span>
+            <strong>LokaChat</strong>
+            <span>Scout</span>
           </span>
         </a>
         <LangSwitch />
       </header>
       <main className="tv2-auth-stage">
-        <section className="tv2-auth-card">{children}</section>
+        <div className="tv2-auth-split">
+          <section className="tv2-auth-showcase" aria-hidden="false">
+            <span className="tv2-auth-eyebrow">
+              {tr("基于公开经历证据 · AI 找人", "Evidence-ranked people finder")}
+            </span>
+            <h2 className="tv2-auth-hero-title">
+              {tr("找到真正", "Find people who’ve ")}
+              <em>{tr("做过这件事的人", "done it before")}</em>
+            </h2>
+            <p className="tv2-auth-hero-desc">
+              {tr(
+                "从一个具体问题开始。你的分身会检索公开资料、按真实经历排序推荐人选，并一键发起免注册邀请制双向私信。",
+                "Start with a real problem. Your Twin checks public records, ranks people by verified work, and opens private invitation-based two-way chats.",
+              )}
+            </p>
+
+            <div className="tv2-auth-preview-stack">
+              <div className="tv2-auth-preview-card">
+                <div className="tv2-auth-preview-top">
+                  <div className="tv2-auth-preview-who">
+                    <span className="tv2-auth-preview-avatar">DB</span>
+                    <div>
+                      <strong>Daniel Bartakovics</strong>
+                      <small>Founder · Candidately</small>
+                    </div>
+                  </div>
+                  <span className="tv2-auth-preview-rank">01</span>
+                </div>
+                <p>
+                  {tr(
+                    "曾联合创立招聘双边市场 Gustav，服务超 5,000 家机构并于 2023 年完成并购。",
+                    "Co-founded Gustav, a hiring marketplace reaching 5,000+ staffing firms before its 2023 acquisition.",
+                  )}
+                </p>
+                <div className="tv2-auth-preview-meta">
+                  <span className="tv2-auth-preview-tag">{tr("公开档案核验", "Verified public record")}</span>
+                  <span className="tv2-auth-preview-warm">{tr("🤝 建议开场白已生成", "🤝 Tailored opener ready")}</span>
+                </div>
+              </div>
+
+              <div className="tv2-auth-preview-invite">
+                <span className="tv2-auth-preview-dot" />
+                <div>
+                  <strong>{tr("一次性私密邀请链接", "One-time private invitation")}</strong>
+                  <small>
+                    {tr(
+                      "对方无需注册账号，点开链接即可直接查看并双向回复。",
+                      "Invited contacts can read and reply directly — no sign-up required.",
+                    )}
+                  </small>
+                </div>
+              </div>
+            </div>
+
+            <div className="tv2-auth-trust-row">
+              <span>✓ {tr("基于公开出处核验", "Checked against public sources")}</span>
+              <span>✓ {tr("15D 识海自动学习", "Auto-learns from your Twin")}</span>
+              <span>✓ {tr("隐私独立加密", "Private & encrypted")}</span>
+            </div>
+          </section>
+
+          <section className="tv2-auth-card">{children}</section>
+        </div>
       </main>
     </div>
   );
@@ -154,12 +210,12 @@ function EmailLogin({ ready }: { ready: boolean }) {
         <h1>
           {sent
             ? tr("输入邮箱验证码", "Check your inbox")
-            : tr("登录或创建你的分身", "Sign in to Loka Twin")}
+            : tr("登录 LokaChat", "Sign in to LokaChat")}
         </h1>
         <p>
           {sent
             ? tr(`我们已向 ${email.trim()} 发送了 6 位验证码。`, `We sent a 6-digit verification code to ${email.trim()}.`)
-            : tr("使用 Google 或邮箱验证码即可进入，首次登录将自动为你创建分身。", "Continue with Google or email. First-time sign-in creates your twin automatically.")}
+            : tr("使用 Google、GitHub 或邮箱验证码登录，立即开始找人。", "Continue with Google, GitHub, or email to start finding people.")}
         </p>
       </div>
 

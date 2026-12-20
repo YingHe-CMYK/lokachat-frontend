@@ -9,7 +9,7 @@ import React, { useSyncExternalStore } from "react";
 
 export type Lang = "en" | "zh";
 
-const KEY = "loka.lang";
+const KEY = "loka.scout.lang";
 
 function initial(): Lang {
   try {
