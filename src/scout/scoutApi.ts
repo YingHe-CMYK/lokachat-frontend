@@ -1,0 +1,263 @@
+export interface ScoutProfile {
+  role: string;
+  goal: string;
+  recent_query: string;
+  connection_domains: string[];
+}
+
+export interface ScoutDirectoryPerson {
+  id: string;
+  name: string;
+  role: string;
+  company: string;
+  list_title: string;
+  initials: string;
+  linkedin: string;
+  x: string;
+  website: string;
+  source: string;
+  email: string;
+  description: string;
+  prior: string;
+  contact_route: "email" | "linkedin" | "x" | "none";
+  opener: string;
+}
+
+export interface ScoutCuratedList {
+  id: string;
+  title: string;
+  count: number;
+  preview_initials: string[];
+}
+
+export interface ScoutDirectoryResponse {
+  profile: ScoutProfile;
+  total: number;
+  lists: ScoutCuratedList[];
+  people: ScoutDirectoryPerson[];
+}
+
+export interface ScoutEvidenceMatch {
+  rank: string;
+  id: string;
+  name: string;
+  role: string;
+  company: string;
+  initials: string;
+  topic_tag: string;
+  evidence: string;
+  source_label: string;
+  source_url: string;
+  source_date: string;
+  ask_first: string;
+  why_match: { source: string; url: string; snippet: string }[];
+  caveat: string;
+  email: string;
+  linkedin: string;
+  x: string;
+  website: string;
+  contact_route: "email" | "linkedin" | "x" | "none";
+  origin: "live" | "directory";
+}
+
+export interface ScoutSearchResponse {
+  query: string;
+  summary_title: string;
+  suggested_focus: string[];
+  lead_note: string;
+  best_matches: ScoutEvidenceMatch[];
+  related: ScoutDirectoryPerson[];
+  trace: {
+    found: number;
+    reviewed: number;
+    matches: number;
+    elapsed_sec: number;
+    sources: { source: string; found: number; status: string }[];
+  };
+}
+
+export interface ScoutRoomMessage {
+  msg_id: string;
+  sender: "owner" | "guest";
+  sender_name: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ScoutRoom {
+  room_id: string;
+  contact_id: string;
+  contact_name: string;
+  contact_role: string;
+  contact_company: string;
+  contact_email: string;
+  contact_linkedin: string;
+  contact_source: string;
+  initials: string;
+  guest_name: string;
+  status: "waiting" | "active";
+  owner_unread: number;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+  last_message: string;
+  messages: ScoutRoomMessage[];
+  guest_token?: string;
+  invite_fragment?: string;
+}
+
+const API_BASE = "/api/twin/v1/scout";
+
+async function authHeaders(getToken?: () => Promise<string | null>): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (getToken) {
+    const tok = await getToken();
+    if (tok) headers.Authorization = `Bearer ${tok}`;
+  }
+  return headers;
+}
+
+export function createScoutApi(getToken?: () => Promise<string | null>) {
+  return {
+    async getDirectory(): Promise<ScoutDirectoryResponse> {
+      const r = await fetch(`${API_BASE}/directory`, { headers: await authHeaders(getToken) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as ScoutDirectoryResponse;
+    },
+
+    async saveProfile(body: Partial<ScoutProfile>): Promise<ScoutProfile> {
+      const r = await fetch(`${API_BASE}/profile`, {
+        method: "PUT",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { profile: ScoutProfile };
+      return data.profile;
+    },
+
+    async search(query: string, signal?: AbortSignal): Promise<ScoutSearchResponse> {
+      const r = await fetch(`${API_BASE}/search`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ query }),
+        signal,
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as ScoutSearchResponse;
+    },
+
+    async listRooms(): Promise<{ rooms: ScoutRoom[]; unread: number }> {
+      const r = await fetch(`${API_BASE}/rooms`, { headers: await authHeaders(getToken) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { rooms: ScoutRoom[]; unread: number };
+    },
+
+    async createOrSendRoom(
+      contact: {
+        id: string;
+        name: string;
+        role?: string;
+        company?: string;
+        email?: string;
+        linkedin?: string;
+        source?: string;
+      },
+      message: string,
+      ownerName = "You",
+    ): Promise<ScoutRoom> {
+      const r = await fetch(`${API_BASE}/rooms`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ contact, message, owner_name: ownerName }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { room: ScoutRoom };
+      return data.room;
+    },
+
+    async getRoom(roomId: string): Promise<ScoutRoom> {
+      const r = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}`, {
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { room: ScoutRoom };
+      return data.room;
+    },
+
+    async sendOwnerMessage(roomId: string, body: string, senderName = "You"): Promise<ScoutRoom> {
+      const r = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}/messages`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ body, sender_name: senderName }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as { room: ScoutRoom };
+      return data.room;
+    },
+
+    async deleteRoom(roomId: string): Promise<void> {
+      const r = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}`, {
+        method: "DELETE",
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    },
+  };
+}
+
+/** Public guest endpoints — zero Privy login required, strictly authorized by guest_token. */
+export async function fetchPublicGuestRoom(roomId: string, token: string): Promise<ScoutRoom> {
+  const r = await fetch(
+    `${API_BASE}/public/rooms/${encodeURIComponent(roomId)}?token=${encodeURIComponent(token)}`,
+  );
+  if (!r.ok) throw new Error(r.status === 404 ? "invalid_invite" : `HTTP ${r.status}`);
+  const data = (await r.json()) as { room: ScoutRoom };
+  return data.room;
+}
+
+export async function postPublicGuestMessage(
+  roomId: string,
+  token: string,
+  body: string,
+  guestName?: string,
+): Promise<ScoutRoom> {
+  const r = await fetch(`${API_BASE}/public/rooms/${encodeURIComponent(roomId)}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body, token, sender_name: guestName || "" }),
+  });
+  if (!r.ok) throw new Error(r.status === 404 ? "invalid_invite" : `HTTP ${r.status}`);
+  const data = (await r.json()) as { room: ScoutRoom };
+  return data.room;
+}
+
+/** Parse `#join=<room_id>.<guest_token>` from URL hash cleanly. */
+export function parseJoinHash(hash: string): { roomId: string; token: string } | null {
+  const h = (hash || "").trim();
+  if (!h.startsWith("#join=")) return null;
+  const raw = h.slice(6).trim();
+  const dot = raw.indexOf(".");
+  if (dot <= 0 || dot >= raw.length - 1) return null;
+  return { roomId: decodeURIComponent(raw.slice(0, dot)), token: decodeURIComponent(raw.slice(dot + 1)) };
+}
+
+/** Privacy-preserving local CSV parser for LinkedIn Connections.csv / Profile.csv (extracts company names only). */
+export function extractCompaniesFromCsv(csvText: string): string[] {
+  const lines = csvText.split(/\r?\n/).filter((l) => l.trim());
+  const companies = new Set<string>();
+  let compIdx = -1;
+  for (let i = 0; i < Math.min(lines.length, 250); i++) {
+    const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+    if (compIdx === -1) {
+      const found = cols.findIndex((c) => /^company|organization|employer$/i.test(c));
+      if (found >= 0) compIdx = found;
+      continue;
+    }
+    const val = cols[compIdx];
+    if (val && val.length >= 2 && val.length <= 60) {
+      companies.add(val);
+    }
+  }
+  return Array.from(companies).slice(0, 80);
+}

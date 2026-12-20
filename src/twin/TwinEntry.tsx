@@ -1,22 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   PrivyProvider,
   useLoginWithEmail,
   useLoginWithOAuth,
   usePrivy,
 } from "@privy-io/react-auth";
-import { twinClient } from "../api/twin";
 import { LangSwitch, tr } from "../i18n";
-import TwinScreen from "./TwinScreen";
-import { TwinSessionProvider } from "./TwinSession";
+import ScoutApp from "../scout/ScoutApp";
+import ScoutGuestRoom from "../scout/ScoutGuestRoom";
+import { parseJoinHash } from "../scout/scoutApi";
 import "./twin-profile.css";
 import "./twin-auth.css";
 
 type AuthConfig =
   | { mode: "demo" }
   | { mode: "privy"; app_id: string; client_id?: string };
-
-const demo = { client: twinClient({ getToken: async () => "via-proxy" }), subject: null };
 
 function LokaMark() {
   return (
@@ -303,7 +301,6 @@ function VerifiedTwin() {
   const { ready, authenticated, user, getAccessToken, logout } = usePrivy();
   const getToken = useRef(getAccessToken);
   getToken.current = getAccessToken;
-  const client = useMemo(() => twinClient({ getToken: () => getToken.current() }), []);
 
   if (!ready) {
     return (
@@ -317,19 +314,29 @@ function VerifiedTwin() {
   }
   if (!authenticated || !user) return <EmailLogin ready={ready} />;
   return (
-    <TwinSessionProvider
-      value={{ client, subject: user.id, getToken: () => getToken.current(), logout }}
-    >
-      <TwinScreen key={user.id} />
-    </TwinSessionProvider>
+    <ScoutApp
+      key={user.id}
+      getToken={() => getToken.current()}
+      onLogout={() => void logout()}
+    />
   );
 }
 
 export default function TwinEntry() {
+  const [joinParams, setJoinParams] = useState<{ roomId: string; token: string } | null>(() =>
+    typeof window !== "undefined" ? parseJoinHash(window.location.hash) : null,
+  );
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    const onHash = () => setJoinParams(parseJoinHash(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (joinParams) return;
     const request = new AbortController();
     fetch("/api/twin/v1/auth/config", { signal: request.signal, cache: "no-store" })
       .then((answer) => {
@@ -345,6 +352,10 @@ export default function TwinEntry() {
       });
     return () => request.abort();
   }, []);
+
+  if (joinParams) {
+    return <ScoutGuestRoom roomId={joinParams.roomId} token={joinParams.token} />;
+  }
 
   if (!config) {
     return (
@@ -372,11 +383,7 @@ export default function TwinEntry() {
   }
 
   if (config.mode === "demo") {
-    return (
-      <TwinSessionProvider value={demo}>
-        <TwinScreen />
-      </TwinSessionProvider>
-    );
+    return <ScoutApp />;
   }
 
   return (

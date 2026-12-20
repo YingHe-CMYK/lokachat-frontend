@@ -1,15 +1,15 @@
 /* Loka Twin Auth Gate — Pearl White & Sapphire Light Theme (eliminates dark flash on reload) */
 
 .tv2-auth-shell {
-  --auth-bg: #f7f8fc;
+  --auth-bg: #f5f7fa;
   --auth-card: #ffffff;
   --auth-input: #f8fafc;
-  --auth-ink: #0f172a;
-  --auth-sub: #475569;
-  --auth-muted: #94a3b8;
-  --auth-line: rgba(15, 23, 42, 0.1);
-  --auth-line-strong: rgba(15, 23, 42, 0.18);
-  --auth-accent: #2563eb;
+  --auth-ink: #21344a;
+  --auth-sub: #516982;
+  --auth-muted: #657b90;
+  --auth-line: rgba(49, 84, 117, 0.12);
+  --auth-line-strong: rgba(49, 84, 117, 0.22);
+  --auth-accent: #234766;
 
   color-scheme: light;
   position: fixed;
@@ -17,10 +17,7 @@
   z-index: 20;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(640px 420px at 50% 14%, rgba(59, 130, 246, 0.08), transparent 70%),
-    radial-gradient(520px 360px at 80% 84%, rgba(99, 102, 241, 0.06), transparent 72%),
-    var(--auth-bg);
+  background: linear-gradient(155deg, #e1edf7 0%, #f5f7fa 56%, #f4efea 100%) fixed;
   color: var(--auth-ink);
   font: 14.5px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -270,13 +267,13 @@
   padding-left: 20px;
 }
 
-/* Sapphire primary button */
+/* Navy primary button matching Scout */
 .tv2-auth-primary {
   width: 100%;
   height: 46px;
   padding: 0 18px;
   border-radius: 12px;
-  background: #2563eb;
+  background: #234766;
   color: #ffffff;
   font-size: 14.5px;
   font-weight: 600;
@@ -286,12 +283,12 @@
   justify-content: center;
   gap: 8px;
   transition: background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
-  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 6px 18px rgba(35, 71, 102, 0.22);
 }
 
 .tv2-auth-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.28);
+  background: #315f87;
+  box-shadow: 0 8px 22px rgba(35, 71, 102, 0.28);
 }
 
 .tv2-auth-primary:active:not(:disabled) {
