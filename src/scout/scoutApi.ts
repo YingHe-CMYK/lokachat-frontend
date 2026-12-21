@@ -139,8 +139,8 @@ const API_BASE = "/api/twin/v1/scout";
 async function authHeaders(getToken?: () => Promise<string | null>): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (getToken) {
-    const tok = await getToken();
-    if (tok) headers.Authorization = `Bearer ${tok}`;
+    const tok = await getToken().catch(() => null);
+    if (tok && tok !== "via-proxy") headers.Authorization = `Bearer ${tok}`;
   }
   return headers;
 }

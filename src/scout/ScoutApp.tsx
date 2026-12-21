@@ -280,10 +280,12 @@ export default function ScoutApp({
     const params = new URLSearchParams(window.location.search);
     const connected = params.get("connected");
     if (connected) {
+      const srcMeta = TWIN_SOURCES.find((s) => s.scope === connected);
+      const niceName = srcMeta ? tr(srcMeta.labelZh, srcMeta.labelEn) : connected;
       setOauthToast(
         tr(
-          `✓ 已连接 ${connected}，你的分身正在后台持续学习并优化找人推荐`,
-          `✓ Connected ${connected} — your Twin is learning in the background to sharpen matches`,
+          `✓ 已连接 ${niceName}，你的分身正在后台持续学习并优化找人推荐`,
+          `✓ Connected ${niceName} — your Twin is learning in the background to sharpen matches`,
         ),
       );
       params.delete("connected");
@@ -494,9 +496,16 @@ export default function ScoutApp({
         tid = s.twin_id;
         setTwinId(tid);
       }
-      const sess = browserSession
-        ? await api.browserAction(tid, "navigate", clean)
-        : await api.startBrowser(tid, clean);
+      let sess: ScoutBrowserSession;
+      if (browserSession) {
+        try {
+          sess = await api.browserAction(tid, "navigate", clean);
+        } catch {
+          sess = await api.startBrowser(tid, clean);
+        }
+      } else {
+        sess = await api.startBrowser(tid, clean);
+      }
       setBrowserSession(sess);
     } catch {
       setBrowserError(
