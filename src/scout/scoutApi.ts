@@ -64,6 +64,40 @@ export interface ScoutBrowserSession {
   error?: string | null;
 }
 
+export interface OpenOAuthClientInfo {
+  client: {
+    client_id: string;
+    name: string;
+    description_en: string;
+    description_zh: string;
+  };
+  scopes: {
+    id: string;
+    title_en: string;
+    title_zh: string;
+    desc_en: string;
+    desc_zh: string;
+  }[];
+  twin: {
+    twin_id: string;
+    display_name: string;
+    about: string;
+    role: string;
+    memory_count: number;
+    is_blank: boolean;
+  };
+}
+
+export interface OpenOAuthGrant {
+  grant_id: string;
+  client_id: string;
+  client_name: string;
+  twin_id: string;
+  scopes: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ScoutEvidenceMatch {
   rank: string;
   id: string;
@@ -279,6 +313,53 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
         method: "DELETE",
         headers: await authHeaders(getToken),
       }).catch(() => undefined);
+    },
+
+    async getOAuthClientInfo(clientId: string, redirectUri: string, scope: string): Promise<OpenOAuthClientInfo> {
+      const qs = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope });
+      const r = await fetch(`${API_BASE}/oauth-apps/client-info?${qs.toString()}`, {
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(String((err as { detail?: string }).detail || `HTTP ${r.status}`));
+      }
+      return (await r.json()) as OpenOAuthClientInfo;
+    },
+
+    async approveOAuth(body: {
+      client_id: string;
+      redirect_uri: string;
+      scope: string;
+      state: string;
+      code_challenge?: string;
+      quick_name?: string;
+      quick_about?: string;
+    }): Promise<{ code: string; redirect_url: string }> {
+      const r = await fetch(`${API_BASE}/oauth-apps/authorize`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { code: string; redirect_url: string };
+    },
+
+    async listOAuthGrants(): Promise<OpenOAuthGrant[]> {
+      const r = await fetch(`${API_BASE}/oauth-apps/grants`, {
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) return [];
+      const data = (await r.json()) as { grants?: OpenOAuthGrant[] };
+      return data.grants || [];
+    },
+
+    async revokeOAuthGrant(grantId: string): Promise<void> {
+      const r = await fetch(`${API_BASE}/oauth-apps/grants/${encodeURIComponent(grantId)}`, {
+        method: "DELETE",
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
     },
   };
 }

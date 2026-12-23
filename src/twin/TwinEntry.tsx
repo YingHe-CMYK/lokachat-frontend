@@ -8,6 +8,7 @@ import {
 import { LangSwitch, tr } from "../i18n";
 import ScoutApp from "../scout/ScoutApp";
 import ScoutGuestRoom from "../scout/ScoutGuestRoom";
+import ScoutOAuthAuthorize from "../scout/ScoutOAuthAuthorize";
 import { parseJoinHash } from "../scout/scoutApi";
 import "./twin-profile.css";
 import "./twin-auth.css";
@@ -369,6 +370,9 @@ function VerifiedTwin() {
     );
   }
   if (!authenticated || !user) return <EmailLogin ready={ready} />;
+  if (window.location.pathname === "/oauth/authorize") {
+    return <ScoutOAuthAuthorize getToken={() => getToken.current()} />;
+  }
   return (
     <ScoutApp
       key={user.id}
@@ -439,6 +443,9 @@ export default function TwinEntry() {
   }
 
   if (config.mode === "demo") {
+    if (window.location.pathname === "/oauth/authorize") {
+      return <ScoutOAuthAuthorize />;
+    }
     return <ScoutApp />;
   }
 

@@ -442,7 +442,7 @@ function Bootstrap() {
     </PrivyProvider>
   );
 }
-const twinPage = ["/", "/twin", "/twin/profile"].includes(location.pathname) &&
+const twinPage = ["/", "/twin", "/twin/profile", "/oauth/authorize"].includes(location.pathname) &&
   !new URLSearchParams(location.search).has("identity");
 if (twinPage) installTwinDiagnostics();
 

@@ -3,6 +3,7 @@ import { LangSwitch, tr, useLang } from "../i18n";
 import {
   createScoutApi,
   extractCompaniesFromCsv,
+  type OpenOAuthGrant,
   type ScoutBrowserSession,
   type ScoutConnectedSource,
   type ScoutCuratedList,
@@ -216,6 +217,7 @@ export default function ScoutApp({
   const [memoryCount, setMemoryCount] = useState(0);
   const [connectingScope, setConnectingScope] = useState<string | null>(null);
   const [oauthToast, setOauthToast] = useState("");
+  const [authorizedApps, setAuthorizedApps] = useState<OpenOAuthGrant[]>([]);
 
   // Optional slide-over Cloud Browser drawer
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -250,10 +252,11 @@ export default function ScoutApp({
 
   const loadSources = useCallback(async () => {
     try {
-      const s = await api.getSources();
+      const [s, grants] = await Promise.all([api.getSources(), api.listOAuthGrants()]);
       if (s.twin_id) setTwinId(s.twin_id);
       setConnectedSources(s.connected || []);
       setMemoryCount(s.memory_count || 0);
+      setAuthorizedApps(grants);
     } catch {
       /* ignore */
     }
@@ -1385,6 +1388,49 @@ export default function ScoutApp({
                 })}
               </div>
             </div>
+
+            {authorizedApps.length > 0 && (
+              <div style={{ padding: 14, borderRadius: 15, background: "#f8fbfe", border: "1px solid #dce6ef", marginBottom: 14 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>
+                  {tr("已授权外部应用", "Authorized external apps")}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {authorizedApps.map((g) => (
+                    <div
+                      key={g.grant_id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        padding: "8px 10px",
+                        borderRadius: 11,
+                        background: "#ffffff",
+                        border: "1px solid #e3ecf4",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 13 }}>{g.client_name}</strong>
+                        <small style={{ display: "block", fontSize: 11.5, color: "#657b90" }}>
+                          {g.scopes.join(" · ")}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="scout-link-btn"
+                        style={{ color: "#8c3944" }}
+                        onClick={async () => {
+                          await api.revokeOAuthGrant(g.grant_id);
+                          setAuthorizedApps((prev) => prev.filter((x) => x.grant_id !== g.grant_id));
+                        }}
+                      >
+                        {tr("撤销授权", "Revoke")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div style={{ padding: 14, borderRadius: 15, background: "#f0f5fa", marginBottom: 16 }}>
               <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>
