@@ -64,7 +64,7 @@ const QUICK_EXAMPLES = [
 
 const DEFAULT_PROFILE: TwinV2Profile = {
   owner_id: "",
-  twin_name: "Nora",
+  twin_name: "",
   role: "Founder",
   bias: "evidence",
   tone: "Brief",
@@ -503,111 +503,78 @@ export default function TwinWorkbench({
   };
 
   const activeRoom = rooms.find((r) => r.room_id === activeRoomId) || rooms[0] || null;
-  const twinName = profile.twin_name || "Nora";
+  const twinName = profile.twin_name || tr("我的分身", "My Twin");
+
+  const renderComposerTopRow = () => (
+    <div className="wb-composer-toprow">
+      <div className="wb-composer-pills">
+        <button
+          type="button"
+          className={`wb-agent-pill ${mode === "people" ? "is-active" : ""}`}
+          onClick={() => setMode(mode === "people" ? "chat" : "people")}
+        >
+          <span className="wb-dot" style={{ width: 6, height: 6, boxShadow: "none" }} />
+          {tr("Find People", "Find People")}
+        </button>
+        <button
+          type="button"
+          className={`wb-agent-pill ${mode === "cashflow" ? "is-active" : ""}`}
+          onClick={() => setMode("cashflow")}
+        >
+          Cashflow Exchange <span className="wb-agent-tag">{tr("即将开放", "Next")}</span>
+        </button>
+        <button
+          type="button"
+          className={`wb-agent-pill ${mode === "lokaworld" ? "is-active" : ""}`}
+          onClick={() => setMode("lokaworld")}
+        >
+          LokaWorld
+        </button>
+      </div>
+      <button
+        type="button"
+        className="wb-mascot-corner"
+        onClick={() => setTwinModalOpen(true)}
+        title={tr(`${twinName} · ${similarity.similarity_pct}% 相似 · 点击查看分身成长与 15D 识海`, `${twinName} · ${similarity.similarity_pct}% match · Open Twin Growth & 15D Sea`)}
+      >
+        <img src="/twin-mascot.webp" alt={twinName} />
+        <span className="wb-mascot-pct-badge">{similarity.similarity_pct}%</span>
+      </button>
+    </div>
+  );
 
   return (
     <div className="wb-shell">
       <div className="wb-layout">
-        {/* ── WorkBuddy Left Sidebar (Always docked: Twin Profile + Agents + Chat History + Messages) ── */}
+        {/* ── Clean Left Sidebar: Brand + New Chat + Chat History ONLY ── */}
         <aside className="wb-sidebar">
           <div className="wb-sidebar-head">
+            <strong style={{ fontSize: 15, color: "#142230" }}>LokaChat</strong>
             <button
               type="button"
-              className="wb-nora-pill"
-              style={{ width: "100%", justifyContent: "space-between" }}
-              onClick={() => setTwinModalOpen(true)}
-              title={tr("点击查看 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
+              className="wb-btn-sm is-primary"
+              onClick={() => {
+                setMode("chat");
+                setActiveSessionId("main");
+                void loadChatSession(twinId, "main");
+              }}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <span className="wb-dot" />
-                <span>{twinName}</span>
-              </span>
-              <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
+              + {tr("新对话", "New Chat")}
             </button>
           </div>
 
           <div className="wb-sidebar-scroll">
-            <div>
-              <button
-                type="button"
-                className="wb-btn-sm is-primary"
-                style={{ width: "100%", padding: "8px 12px" }}
-                onClick={() => {
-                  setMode("chat");
-                  setActiveSessionId("main");
-                  void loadChatSession(twinId, "main");
-                }}
-              >
-                + {tr("回到分身主对话", "Twin Main Chat")}
-              </button>
-            </div>
-
-            {/* Nested Agents */}
-            <div>
-              <div className="wb-rail-section-title">{tr("嵌套 Agent 与应用", "Nested Agents")}</div>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "chat" ? "is-active" : ""}`}
-                onClick={() => setMode("chat")}
-              >
-                <span className="wb-rail-btn-label">💬 {tr("我的分身对话", "Twin Chat")}</span>
-              </button>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "people" ? "is-active" : ""}`}
-                onClick={() => setMode("people")}
-              >
-                <span className="wb-rail-btn-label">🔍 {tr("找人 Agent", "Find People")}</span>
-                <span className="wb-agent-tag">F×P×T</span>
-              </button>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "lokaworld" ? "is-active" : ""}`}
-                onClick={() => setMode("lokaworld")}
-              >
-                <span className="wb-rail-btn-label">🌍 LokaWorld</span>
-                <span className="wb-agent-tag">Studio</span>
-              </button>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "cashflow" ? "is-active" : ""}`}
-                onClick={() => setMode("cashflow")}
-              >
-                <span className="wb-rail-btn-label">💱 Cashflow Exchange</span>
-                <span className="wb-agent-tag">{tr("预览", "Soon")}</span>
-              </button>
-            </div>
-
-            {/* Receptionist Messages & Ledger */}
-            <div>
-              <div className="wb-rail-section-title">{tr("外联与对账", "Outreach & Ledger")}</div>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "messages" ? "is-active" : ""}`}
-                onClick={() => setMode("messages")}
-              >
-                <span className="wb-rail-btn-label">📨 {tr("接待消息列表", "Messages")}</span>
-                {(unreadCount > 0 || rooms.length > 0) && (
-                  <span className="wb-badge">{unreadCount > 0 ? unreadCount : rooms.length}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                className={`wb-rail-btn ${mode === "ledger" ? "is-active" : ""}`}
-                onClick={() => setMode("ledger")}
-              >
-                <span className="wb-rail-btn-label">📒 {tr("押注账本", "Bet Ledger")}</span>
-                {bets.length > 0 && <span className="wb-badge">{bets.length}</span>}
-              </button>
-            </div>
-
             {/* Real Historical Chat Sessions */}
             <div>
               <div className="wb-rail-section-title">{tr("历史对话记录", "Chat History")}</div>
               {sessions.length === 0 ? (
-                <div style={{ fontSize: 12, color: "#8093a6", padding: "4px 10px" }}>
-                  {tr("主对话 · 随时可聊", "Main thread active")}
-                </div>
+                <button
+                  type="button"
+                  className={`wb-rail-btn ${mode === "chat" ? "is-active" : ""}`}
+                  onClick={() => setMode("chat")}
+                >
+                  <span className="wb-rail-btn-label">💬 {tr("分身主对话", "Main chat")}</span>
+                </button>
               ) : (
                 sessions.map((s) => (
                   <button
@@ -620,7 +587,7 @@ export default function TwinWorkbench({
                       void loadChatSession(twinId, s.id);
                     }}
                   >
-                    <span className="wb-rail-btn-label">· {s.title || tr("主对话", "Main chat")}</span>
+                    <span className="wb-rail-btn-label">💬 {s.title || tr("主对话", "Main chat")}</span>
                   </button>
                 ))
               )}
@@ -760,12 +727,12 @@ export default function TwinWorkbench({
               </section>
             </main>
           ) : mode === "lokaworld" ? (
-            /* ── Nested LokaWorld Studio (Docked cleanly inside right pane alongside sidebar!) ── */
+            /* ── Nested LokaWorld (Docked cleanly inside right pane alongside sidebar!) ── */
             <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
               <div className="wb-embed-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="wb-dot" />
-                  <strong>LokaWorld Studio</strong>
+                  <strong>LokaWorld</strong>
                   <span style={{ color: "#60758a", fontSize: 12 }}>{LOKAWORLD_URL}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -780,50 +747,33 @@ export default function TwinWorkbench({
                   <a href={LOKAWORLD_URL} target="_blank" rel="noopener noreferrer" className="wb-btn-sm" style={{ textDecoration: "none" }}>
                     {tr("新标签打开 ↗", "Open ↗")}
                   </a>
+                  <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
+                    ← {tr("回对话", "Back")}
+                  </button>
                 </div>
               </div>
               <iframe
                 key={lwKey}
                 src={LOKAWORLD_URL}
-                title="LokaWorld Studio"
+                title="LokaWorld"
                 className="wb-embed-iframe"
                 allow="clipboard-read; clipboard-write; microphone"
               />
             </div>
           ) : mode === "chat" ? (
-            /* ── Default WorkBuddy Home: Real Twin Chat + History + Peeking Mascot + Quick Agent Switch ── */
+            /* ── Default WorkBuddy Home: Real Twin Chat + History + Top-Right Peeking Mascot on Composer ── */
             <div className="wb-chat-wrap">
               {chatMessages.length === 0 ? (
-                <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                  <button
-                    type="button"
-                    className="wb-mascot-peek"
-                    onClick={() => setTwinModalOpen(true)}
-                  >
-                    <img src="/twin-mascot.webp" alt={twinName} className="wb-mascot-img" />
-                    <span className="wb-mascot-tip">
-                      {twinName} · {similarity.similarity_pct}% {tr("1:1 相似 · 点我查看 15D 识海与授权", "1:1 Match · View 15D Sea & Sources")}
-                    </span>
-                  </button>
+                <div style={{ margin: "auto 0", textAlign: "center", color: "#5c7084", padding: "24px 0" }}>
+                  <h2 style={{ margin: "0 0 6px", fontSize: 22, color: "#142230" }}>
+                    {tr(`你好，我是 ${twinName}`, `Hi, I’m ${twinName}`)}
+                  </h2>
+                  <p style={{ margin: 0, fontSize: 13.5 }}>
+                    {tr("随时和我聊天，或点输入框上方的 Find People / LokaWorld 切换嵌套应用。", "Chat with your Twin below, or pick Find People / LokaWorld right above the input.")}
+                  </p>
                 </div>
               ) : (
                 <div className="wb-chat-stream">
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: 8, borderBottom: "1px solid #e6ecf3" }}>
-                    <button
-                      type="button"
-                      className="wb-nora-pill"
-                      onClick={() => setTwinModalOpen(true)}
-                    >
-                      <img src="/twin-mascot.webp" alt={twinName} style={{ width: 22, height: 22, borderRadius: 6 }} />
-                      <span>{twinName}</span>
-                      <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
-                      <span style={{ fontSize: 12, color: "#60758a" }}>· {tr("点击查看 15D 识海", "View 15D Sea")}</span>
-                    </button>
-                    <span style={{ fontSize: 12, color: "#687d92" }}>
-                      {tr(`已同步 ${similarity.traces_monitored} 条记忆与痕迹`, `${similarity.traces_monitored} memories synced`)}
-                    </span>
-                  </div>
-
                   {chatMessages.map((m, idx) => {
                     const isUser = m.kind === "said_by_user";
                     const body = m.text || "";
@@ -839,7 +789,7 @@ export default function TwinWorkbench({
                   {chatBusy && (
                     <div className="wb-msg-row is-twin">
                       <div className="wb-msg-bubble" style={{ color: "#60758a" }}>
-                        {twinName} {tr("正在思考并检索 15D 识海…", "is thinking with your 15D Memory Sea…")}
+                        {twinName} {tr("正在思考…", "is thinking…")}
                       </div>
                     </div>
                   )}
@@ -848,6 +798,7 @@ export default function TwinWorkbench({
               )}
 
               <div className="wb-chat-composer-dock">
+                {renderComposerTopRow()}
                 <div className="wb-composer">
                   <textarea
                     value={chatInput}
@@ -858,20 +809,12 @@ export default function TwinWorkbench({
                         void sendTwinChat();
                       }
                     }}
-                    placeholder={tr(`和 ${twinName} 聊点什么，或点击下方胶囊切换嵌套 Agent…`, `Ask ${twinName} anything, or switch to a nested Agent below…`)}
+                    placeholder={tr(`和 ${twinName} 聊点什么…`, `Message ${twinName}…`)}
                   />
                   <div className="wb-composer-footer">
-                    <div className="wb-lens-row">
-                      <button type="button" className="wb-lens-pill" onClick={() => setMode("people")}>
-                        🔍 {tr("切换找人 Agent", "Find People Agent")}
-                      </button>
-                      <button type="button" className="wb-lens-pill" onClick={() => setMode("lokaworld")}>
-                        🌍 LokaWorld Studio
-                      </button>
-                      <button type="button" className="wb-lens-pill" onClick={() => setTwinModalOpen(true)}>
-                        🧠 {tr("15D 识海与成长", "15D Sea & Growth")}
-                      </button>
-                    </div>
+                    <span style={{ fontSize: 12, color: "#7c8fa2" }}>
+                      {tr("点右上角分身小人查看 1:1 成长与 15D 识海", "Click the Twin mascot on the top-right for 1:1 Growth & 15D Sea")}
+                    </span>
                     <button type="button" className="wb-send-btn" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendTwinChat()}>
                       {chatBusy ? tr("思考中…", "Sending…") : tr("发送 →", "Send →")}
                     </button>
@@ -1068,38 +1011,34 @@ export default function TwinWorkbench({
               <div className="wb-embed-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="wb-dot" />
-                  <strong>🔍 {tr("找人 Agent", "Find People Agent")}</strong>
-                  <span className="wb-agent-tag">{tr("3 硬门 · 合×路×时机", "3 Hard Gates · F×P×T")}</span>
+                  <strong>Find People</strong>
                   <span style={{ color: "#60758a", fontSize: 12 }}>
-                    {tr(`已挂载分身 ${twinName} (${similarity.similarity_pct}%)`, `Grounded in ${twinName} (${similarity.similarity_pct}%)`)}
+                    {tr(`已关联分身 ${twinName}`, `Powered by ${twinName}`)}
                   </span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   {searchResult && (
                     <button type="button" className="wb-btn-sm" onClick={() => setSearchResult(null)}>
-                      ↺ {tr("新检索 / 意图卡", "Intent Card")}
+                      ↺ {tr("意图卡", "Intent Card")}
                     </button>
                   )}
                   <button type="button" className="wb-btn-sm" onClick={() => setMode("ledger")}>
-                    📒 {tr("押注账本", "Ledger")} {bets.length > 0 ? `(${bets.length})` : ""}
+                    📒 {tr("跟进复盘", "Follow-ups")} {bets.length > 0 ? `(${bets.length})` : ""}
                   </button>
                   <button type="button" className="wb-btn-sm" onClick={() => setMode("messages")}>
                     📨 {tr("接待消息", "Messages")} {rooms.length > 0 ? `(${rooms.length})` : ""}
                   </button>
                   <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
-                    ← {tr("回分身对话", "Back to Chat")}
+                    ← {tr("回对话", "Back")}
                   </button>
                 </div>
               </div>
               <div style={{ flex: 1, overflowY: "auto" }}>
                 <main className="wb-main" style={{ paddingTop: 18 }}>
                   <section className={`wb-hero-wrap ${searchResult ? "is-compact" : ""}`} style={{ marginTop: 4 }}>
-                    <button type="button" className="wb-mascot-peek" onClick={() => setTwinModalOpen(true)}>
-                      <img src="/twin-mascot.webp" alt={twinName} className="wb-mascot-img" />
-                      <span className="wb-mascot-tip">
-                        🔍 {tr("找人 Agent · 已挂载", "Find People Agent · Connected to")} {twinName} ({similarity.similarity_pct}%)
-                      </span>
-                    </button>
+                    <div style={{ width: "100%" }}>
+                      {renderComposerTopRow()}
+                    </div>
 
                     <div className="wb-composer">
                       <textarea
@@ -1257,7 +1196,14 @@ export default function TwinWorkbench({
                               </div>
                             </div>
                             <div className="wb-score-cluster">
-                              {fpt && <span className="wb-fpt-pill">{tr("合×路×时机", "F×P×T")} {fpt.product}/{fpt.max_product}</span>}
+                              {fpt && (
+                                <span
+                                  className="wb-fpt-pill"
+                                  title={tr("综合推荐分 = 需求匹配度 × 触达难度 × 当前时机（满分 27）", "Match Score = Relevance × Reachability × Timing (max 27)")}
+                                >
+                                  {tr("综合推荐分", "Score")} {fpt.product}/{fpt.max_product}
+                                </span>
+                              )}
                               <span className="wb-pct-pill">{c.score_pct ?? 75}% · {c.passed_checks ?? 7}/{c.total_checks ?? 10}</span>
                             </div>
                           </div>
@@ -1266,9 +1212,9 @@ export default function TwinWorkbench({
 
                           {fpt && (
                             <div className="wb-fpt-grid">
-                              <div className="wb-fpt-box"><strong><span>{tr("合 · Fit", "Fit")}</span><span>{fpt.fit}/3</span></strong><small>{fpt.fit_reason}</small></div>
-                              <div className="wb-fpt-box"><strong><span>{tr("路 · Path", "Path")}</span><span>{fpt.path}/3</span></strong><small>{fpt.path_reason}</small></div>
-                              <div className="wb-fpt-box"><strong><span>{tr("时机 · Timing", "Timing")}</span><span>{fpt.timing}/3</span></strong><small>{fpt.timing_reason}</small></div>
+                              <div className="wb-fpt-box"><strong><span>{tr("需求匹配度", "Relevance")}</span><span>{fpt.fit}/3</span></strong><small>{fpt.fit_reason}</small></div>
+                              <div className="wb-fpt-box"><strong><span>{tr("触达难度", "Reachability")}</span><span>{fpt.path}/3</span></strong><small>{fpt.path_reason}</small></div>
+                              <div className="wb-fpt-box"><strong><span>{tr("当前时机", "Timing")}</span><span>{fpt.timing}/3</span></strong><small>{fpt.timing_reason}</small></div>
                             </div>
                           )}
 
@@ -1281,21 +1227,23 @@ export default function TwinWorkbench({
                                     {pb.recommended && <span className="wb-sim-chip">{tr("推荐", "Best")}</span>}
                                   </div>
                                   {pb.confidence === "uncertain" ? (
-                                    <div style={{ fontSize: 11.5, color: "#9a5b13", margin: "6px 0", fontWeight: 600 }}>⚠ {pb.uncertain_label}</div>
+                                    <div style={{ fontSize: 11.5, color: "#9a5b13", margin: "6px 0", fontWeight: 600 }}>
+                                      ℹ {tr("公开资料较少，建议先发消息确认", pb.uncertain_label)}
+                                    </div>
                                   ) : (
                                     <div className="wb-pb-probs">
-                                      <span>{tr("见面", "Meet")} {pb.p_meet}%</span>
-                                      <span>{tr("二次", "2nd")} {pb.p_second}%</span>
-                                      <span>{tr("成交", "Deal")} {pb.p_deal}%</span>
+                                      <span>{tr("预计见面", "Meet")} {pb.p_meet}%</span>
+                                      <span>{tr("二次沟通", "2nd Call")} {pb.p_second}%</span>
+                                      <span>{tr("合作意向", "Deal")} {pb.p_deal}%</span>
                                     </div>
                                   )}
-                                  <div style={{ fontSize: 11.5, color: "#5c7084", marginBottom: 8 }}>{tr("卡点：", "Bottleneck: ")}{pb.bottleneck}</div>
+                                  <div style={{ fontSize: 11.5, color: "#5c7084", marginBottom: 8 }}>{tr("注意点：", "Note: ")}{pb.bottleneck}</div>
                                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                     <button type="button" className="wb-btn-sm is-primary" onClick={() => openDraftFor(c, pb.opener_skeleton)}>
                                       {tr("起草与邀请", "Draft & Invite")}
                                     </button>
                                     <button type="button" className="wb-btn-sm" onClick={() => void handleLockBet(c, pb)}>
-                                      🔒 {tr("锁定押注", "Lock Bet")}
+                                      📌 {tr("加入跟进", "Track Follow-up")}
                                     </button>
                                   </div>
                                 </div>

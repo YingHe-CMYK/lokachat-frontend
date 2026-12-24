@@ -79,7 +79,7 @@ export default function TwinGrowthModal({
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connectingScope, setConnectingScope] = useState("");
-  const [name, setName] = useState(profile.twin_name || "Nora");
+  const [name, setName] = useState(profile.twin_name || "");
   const [role, setRole] = useState(profile.role || "Founder");
   const [bias, setBias] = useState(profile.bias || "evidence");
   const [tone, setTone] = useState(profile.tone || "Brief");
@@ -141,7 +141,7 @@ export default function TwinGrowthModal({
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span className="wb-dot" />
             <strong style={{ fontSize: 14.5 }}>
-              {profile.twin_name || "Nora"} · {tr("1:1 分身成长", "1:1 Twin Growth")}
+              {profile.twin_name || tr("我的分身", "My Twin")} · {tr("1:1 分身成长", "1:1 Twin Growth")}
             </strong>
           </div>
 
@@ -178,7 +178,7 @@ export default function TwinGrowthModal({
                 <img src="/twin-mascot.webp" alt="Twin mascot" className="wb-growth-avatar" />
                 <div style={{ flex: 1, minWidth: 240 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                    <strong style={{ fontSize: 20 }}>{profile.twin_name || "Nora"}</strong>
+                    <strong style={{ fontSize: 20 }}>{profile.twin_name || tr("我的分身", "My Twin")}</strong>
                     <span className="wb-agent-tag">
                       {profile.role || "Founder"} · {profile.bias || "evidence"}
                     </span>
@@ -413,8 +413,8 @@ export default function TwinGrowthModal({
           ) : (
             <div className="wb-sea-host">
               {twinId ? (
-                <div className="tv2-root" style={{ height: "100%", minHeight: "100%", overflowY: "auto" }}>
-                  <div className="tv2-memory-immersive" style={{ minHeight: "100%", padding: "16px 20px" }}>
+                <div className="tv2-root wb-sea-root">
+                  <div className="tv2-memory-immersive wb-sea-inner">
                     <TwinSessionProvider value={{ client: seaClient, subject: null, getToken }}>
                       <MemoryWorkspace twinId={twinId} onOpenOverview={() => setTab("growth")} />
                     </TwinSessionProvider>
