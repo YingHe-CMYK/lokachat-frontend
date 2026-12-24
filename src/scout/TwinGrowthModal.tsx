@@ -334,19 +334,39 @@ export default function TwinGrowthModal({
                           <span className="wb-sim-chip">{isConnected ? tr("已连接 ✓", "Connected ✓") : item.bonus}</span>
                         </div>
                         <p style={{ margin: 0, fontSize: 12, color: "#556a7e" }}>{tr(item.descZh, item.descEn)}</p>
-                        <div>
-                          <button
-                            type="button"
-                            className={`wb-btn-sm ${isConnected ? "" : "is-primary"}`}
-                            disabled={connectingScope === item.scope}
-                            onClick={() => void handleOAuth(item.scope)}
-                          >
-                            {connectingScope === item.scope
-                              ? tr("跳转中…", "Connecting…")
-                              : isConnected
-                                ? tr("重新授权", "Reconnect")
-                                : tr("一键授权", "Connect")}
-                          </button>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          {isConnected ? (
+                            <>
+                              <span style={{ fontSize: 12, color: "#166a47", fontWeight: 600 }}>
+                                ● {tr("已持久授权 · 自动同步中", "Authorized · Auto-syncing")}
+                              </span>
+                              <button
+                                type="button"
+                                style={{
+                                  background: "none",
+                                  border: "none",
+                                  color: "#6c7f93",
+                                  fontSize: 11.5,
+                                  cursor: "pointer",
+                                  textDecoration: "underline",
+                                  padding: 0,
+                                }}
+                                disabled={connectingScope === item.scope}
+                                onClick={() => void handleOAuth(item.scope)}
+                              >
+                                {connectingScope === item.scope ? tr("跳转中…", "Connecting…") : tr("更新授权", "Refresh")}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="wb-btn-sm is-primary"
+                              disabled={connectingScope === item.scope}
+                              onClick={() => void handleOAuth(item.scope)}
+                            >
+                              {connectingScope === item.scope ? tr("跳转中…", "Connecting…") : tr("一键授权", "Connect")}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

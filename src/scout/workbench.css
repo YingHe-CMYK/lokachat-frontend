@@ -1009,3 +1009,111 @@
   border: 2px solid #ffffff;
   box-shadow: 0 3px 8px rgba(20, 34, 48, 0.16);
 }
+
+/* ── Polish 15D Memory Sea embedded sub-tab: compact header, scrollable non-overlapping browse list & confirm panel ── */
+.tv2-root.wb-sea-root .tv2-page-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 12px !important;
+  padding: 0 !important;
+}
+.tv2-root.wb-sea-root .tv2-page-head h1 {
+  display: none !important;
+}
+.tv2-root.wb-sea-root .tv2-page-sub {
+  margin: 0 !important;
+  font-size: 13px !important;
+  color: #9bb0c6 !important;
+}
+.tv2-root.wb-sea-root .tv2-head-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+.tv2-root.wb-sea-root .tv2-head-actions > .tv2-btn {
+  display: none !important;
+}
+.tv2-root.wb-sea-root .tv2-inspector {
+  background: #121b26 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 14px !important;
+  padding: 14px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: 500px !important;
+  max-height: 500px !important;
+  overflow: hidden !important;
+  color: #e2ecf5 !important;
+  box-sizing: border-box !important;
+}
+.tv2-root.wb-sea-root .tv2-inspector h3 {
+  margin: 0 0 10px !important;
+  font-size: 14px !important;
+  color: #f1f5f9 !important;
+  flex-shrink: 0 !important;
+}
+.tv2-root.wb-sea-root .tv2-inspector .tv2-search {
+  flex-shrink: 0 !important;
+  margin-bottom: 10px !important;
+  background: #0b1118 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  font-size: 12.5px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+.tv2-root.wb-sea-root .tv2-node-list {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  padding-right: 4px !important;
+}
+.tv2-root.wb-sea-root .tv2-node-row {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  height: auto !important;
+  min-height: 36px !important;
+  padding: 8px 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: #e2ecf5 !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+  text-align: left !important;
+  flex-shrink: 0 !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+}
+.tv2-root.wb-sea-root .tv2-node-row:hover,
+.tv2-root.wb-sea-root .tv2-node-row.active {
+  background: rgba(56, 189, 248, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+}
+.tv2-root.wb-sea-root .tv2-node-row span {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  line-height: 1.45 !important;
+}
+.tv2-root.wb-sea-root .tv2-node-row small {
+  flex-shrink: 0 !important;
+  font-size: 11px !important;
+  color: #8ba4be !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  padding: 2px 6px !important;
+  border-radius: 999px !important;
+}
+.tv2-root.wb-sea-root .tv2-settings-wrap {
+  max-height: 500px !important;
+  overflow-y: auto !important;
+  padding: 4px 2px !important;
+}

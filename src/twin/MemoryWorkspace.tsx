@@ -110,10 +110,12 @@ export default function MemoryWorkspace({
   const filteredNodes = useMemo(() => {
     const all = (sea?.nodes ?? []).filter((n) => n.kind !== "gap");
     const q = query.trim().toLowerCase();
-    if (!q) return all.slice(0, 14);
-    return all.filter(
-      (n) => n.label.toLowerCase().includes(q) || (n.summary || "").toLowerCase().includes(q),
-    );
+    if (!q) return all.slice(0, 80);
+    return all
+      .filter(
+        (n) => n.label.toLowerCase().includes(q) || (n.summary || "").toLowerCase().includes(q),
+      )
+      .slice(0, 80);
   }, [sea, query]);
 
   return (
