@@ -39,28 +39,10 @@ server {
         proxy_buffering off;
     }
 
-    # Self-hosted Steel.dev Cloud Browser live viewer (WebSocket + HTTP) for Twin's Computer.
+    # The cloud browser has no route of its own here: Steel has no login, so the only way in is
+    # the twin's viewer under /api/twin/v1/browser/, which checks whose session it is.
     location /api/steel/ {
-        proxy_pass http://host.docker.internal:3000/;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host localhost:3000;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_buffering off;
-    }
-
-    # Steel.dev viewer HTML loads its internal WebSocket/debug paths under /v1/sessions/...
-    location /v1/sessions/ {
-        proxy_pass http://host.docker.internal:3000/v1/sessions/;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host localhost:3000;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_buffering off;
+        return 404;
     }
 
     # The rest of /api is the account and points backend. It is not needed for the twin
