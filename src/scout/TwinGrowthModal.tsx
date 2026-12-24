@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { tr } from "../i18n";
 import { twinClient } from "../api/twin";
 import { TwinSessionProvider } from "../twin/TwinSession";
@@ -92,6 +92,18 @@ export default function TwinGrowthModal({
     [getToken],
   );
 
+  // Keep form fields synced whenever profile hydrates or modal opens
+  useEffect(() => {
+    if (!open) return;
+    setName(profile.twin_name || "");
+    setRole(profile.role || "Founder");
+    setBias(profile.bias || "evidence");
+    setTone(profile.tone || "Brief");
+    setGoal(profile.goal || "");
+    setExclusions(profile.exclusions || "");
+    setLinks(profile.manual_links || {});
+  }, [open, profile]);
+
   if (!open) return null;
 
   const connectedSet = new Set((sources?.connected || []).map((c) => c.scope));
@@ -100,7 +112,7 @@ export default function TwinGrowthModal({
     setSaving(true);
     try {
       await onSaveProfile({
-        twin_name: name.trim() || "Nora",
+        twin_name: name.trim() || profile.twin_name || "My Twin",
         role,
         bias,
         tone,

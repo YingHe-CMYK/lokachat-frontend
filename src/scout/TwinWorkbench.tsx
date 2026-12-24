@@ -5,6 +5,7 @@ import {
   type ChatSessionSummary,
   type ThreadMessage,
 } from "../api/twin";
+import { createAgentApi } from "../twin/agentApi";
 import {
   createScoutApi,
   type OpenOAuthGrant,
@@ -119,6 +120,7 @@ export default function TwinWorkbench({
   const [chatMessages, setChatMessages] = useState<ThreadMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [chatStepHint, setChatStepHint] = useState("");
 
   // WorkBuddy Mode: default = "chat" (Twin Chat), switching to "people" or "lokaworld" nests it in the right pane!
   const [mode, setMode] = useState<WorkspaceMode>("chat");
@@ -229,6 +231,15 @@ export default function TwinWorkbench({
 
   useEffect(() => {
     void loadAll();
+    // Show confirmation toast when returning from 1-click OAuth (?connected=mail etc.)
+    const sp = new URLSearchParams(window.location.search);
+    const connected = sp.get("connected");
+    if (connected) {
+      showToast(tr(`已成功连接 ${connected} ✓`, `Connected ${connected} ✓`));
+      sp.delete("connected");
+      const nextUrl = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
   }, [loadAll]);
 
   useEffect(() => {
@@ -276,28 +287,70 @@ export default function TwinWorkbench({
     const optimisticUser: ThreadMessage = { kind: "said_by_user", at: new Date().toISOString(), text };
     setChatMessages((prev) => [...prev, optimisticUser]);
     setChatBusy(true);
+    setChatStepHint("");
     try {
-      const res = await tClient.tell(twinId, text);
+      const agentApi = createAgentApi(twinId, getToken);
+      let finalAnswer = "";
+      await agentApi.runAgentStream(
+        text,
+        {
+          onStep: (step) => {
+            if (step?.title) setChatStepHint(step.title);
+          },
+          onWorkspace: (payload) => {
+            if (payload?.mode === "browser" && payload?.session) {
+              setBrowserSession({
+                session_id: payload.session.session_id,
+                twin_id: payload.session.twin_id,
+                provider: payload.session.provider,
+                status: payload.session.status,
+                current_url: payload.session.current_url,
+                live_view_url: payload.session.live_view_url,
+                needs_takeover_reason: payload.session.needs_takeover_reason,
+                error: payload.session.error,
+              });
+              setBrowserOpen(true);
+            }
+          },
+          onAnswer: (ans) => {
+            finalAnswer = ans;
+          },
+        },
+        activeSessionId,
+      );
+      if (!finalAnswer) {
+        const res = await tClient.tell(twinId, text);
+        finalAnswer = res.reply;
+      }
       const replyMsg: ThreadMessage = {
         kind: "replied_by_twin",
         at: new Date().toISOString(),
-        text: res.reply,
-        bubbles: res.bubbles,
+        text: finalAnswer,
         why_not: null,
       };
       setChatMessages((prev) => [...prev, replyMsg]);
-      // Refresh sessions list
       tClient.sessions(twinId).then((r) => setSessions(r.sessions || [])).catch(() => {});
-    } catch (e) {
-      const errMsg: ThreadMessage = {
-        kind: "replied_by_twin",
-        at: new Date().toISOString(),
-        text: tr("发送失败，请稍后重试。", "Failed to reply, please retry.") + ` (${String((e as Error)?.message || e)})`,
-        why_not: null,
-      };
-      setChatMessages((prev) => [...prev, errMsg]);
+    } catch {
+      try {
+        const res = await tClient.tell(twinId, text);
+        setChatMessages((prev) => [
+          ...prev,
+          { kind: "replied_by_twin", at: new Date().toISOString(), text: res.reply, bubbles: res.bubbles, why_not: null },
+        ]);
+      } catch (e2) {
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            kind: "replied_by_twin",
+            at: new Date().toISOString(),
+            text: tr("发送失败，请稍后重试。", "Failed to reply, please retry.") + ` (${String((e2 as Error)?.message || e2)})`,
+            why_not: null,
+          },
+        ]);
+      }
     } finally {
       setChatBusy(false);
+      setChatStepHint("");
     }
   };
 
@@ -534,9 +587,10 @@ export default function TwinWorkbench({
               type="button"
               className="wb-btn-sm is-primary"
               onClick={() => {
+                const newSid = `s_${Date.now().toString(36)}`;
                 setMode("chat");
-                setActiveSessionId("main");
-                void loadChatSession(twinId, "main");
+                setActiveSessionId(newSid);
+                setChatMessages([]);
               }}
             >
               + {tr("新对话", "New Chat")}
@@ -769,7 +823,7 @@ export default function TwinWorkbench({
                   {chatBusy && (
                     <div className="wb-msg-row is-twin">
                       <div className="wb-msg-bubble" style={{ color: "#60758a" }}>
-                        {twinName} {tr("正在思考…", "is thinking…")}
+                        {chatStepHint || `${twinName} ${tr("正在思考…", "is thinking…")}`}
                       </div>
                     </div>
                   )}
