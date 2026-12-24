@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   PrivyProvider,
   useLoginWithEmail,
@@ -365,6 +365,9 @@ function VerifiedTwin() {
   const { ready, authenticated, user, getAccessToken, logout } = usePrivy();
   const getToken = useRef(getAccessToken);
   getToken.current = getAccessToken;
+  // Keep one identity across renders: TwinWorkbench reloads (and returns to the main chat)
+  // whenever this function changes, and a language switch re-renders from the root.
+  const stableGetToken = useCallback(() => getToken.current(), []);
 
   if (!ready) {
     return (
@@ -378,12 +381,12 @@ function VerifiedTwin() {
   }
   if (!authenticated || !user) return <EmailLogin ready={ready} />;
   if (window.location.pathname === "/oauth/authorize") {
-    return <ScoutOAuthAuthorize getToken={() => getToken.current()} />;
+    return <ScoutOAuthAuthorize getToken={stableGetToken} />;
   }
   return (
     <TwinWorkbench
       key={user.id}
-      getToken={() => getToken.current()}
+      getToken={stableGetToken}
       onLogout={() => void logout()}
     />
   );

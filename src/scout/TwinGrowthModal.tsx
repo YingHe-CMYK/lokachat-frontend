@@ -111,8 +111,10 @@ export default function TwinGrowthModal({
   const saveEdit = async () => {
     setSaving(true);
     try {
+      const nextName = name.trim();
       await onSaveProfile({
-        twin_name: name.trim() || profile.twin_name || "My Twin",
+        // Left blank, the stored name stays as it is.
+        ...(nextName ? { twin_name: nextName } : {}),
         role,
         bias,
         tone,
@@ -266,7 +268,7 @@ export default function TwinGrowthModal({
                       style={{ maxWidth: 180 }}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Nora"
+                      placeholder={tr("分身名字", "Twin name")}
                     />
                     {ROLES.map((r) => (
                       <button

@@ -127,7 +127,7 @@ export default function TwinWorkbench({
   const [twinModalOpen, setTwinModalOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [obStep, setObStep] = useState(1);
-  const [obName, setObName] = useState("Nora");
+  const [obName, setObName] = useState("");
   const [obRole, setObRole] = useState("Founder");
   const [obBias, setObBias] = useState("evidence");
   const [obTone, setObTone] = useState("Brief");
@@ -182,6 +182,15 @@ export default function TwinWorkbench({
     [tClient],
   );
 
+  const seedOnboarding = useCallback((p: TwinV2Profile) => {
+    setObName(p.twin_name || "");
+    setObRole(p.role || "Founder");
+    setObBias(p.bias || "evidence");
+    setObTone(p.tone || "Brief");
+    setObGoal(p.goal || "");
+    setObExclusions(p.exclusions || "");
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
       const [v2, src, grants, rm] = await Promise.all([
@@ -197,14 +206,11 @@ export default function TwinWorkbench({
       setInterventions(v2.interventions || []);
       setBets(v2.bets || []);
       setActiveBias(v2.profile.bias || "evidence");
-      setObName(v2.profile.twin_name || "Nora");
-      setObRole(v2.profile.role || "Founder");
-      setObBias(v2.profile.bias || "evidence");
-      setObTone(v2.profile.tone || "Brief");
-      setObGoal(v2.profile.goal || "");
-      setObExclusions(v2.profile.exclusions || "");
+      seedOnboarding(v2.profile);
       // ONLY show 3-step onboarding for genuinely brand-new blank accounts (0 memories, not onboarded, no goal)
       if (!v2.profile.onboarded && !v2.profile.goal && (v2.memory_count || 0) === 0) {
+        // The suggested name is for new accounts only; an existing user must never be renamed to it.
+        if (!v2.profile.twin_name) setObName("Nora");
         setOnboardingOpen(true);
       }
       if (src) setSources(src);
@@ -227,7 +233,7 @@ export default function TwinWorkbench({
     } finally {
       setLoading(false);
     }
-  }, [api, tClient]);
+  }, [api, tClient, seedOnboarding]);
 
   useEffect(() => {
     void loadAll();
@@ -266,8 +272,10 @@ export default function TwinWorkbench({
   };
 
   const finishOnboarding = async () => {
+    const name = obName.trim();
     await handleSaveProfile({
-      twin_name: obName.trim() || "Nora",
+      // Left blank, the stored name stays as it is.
+      ...(name ? { twin_name: name } : {}),
       role: obRole,
       bias: obBias,
       tone: obTone,
@@ -318,10 +326,6 @@ export default function TwinWorkbench({
         },
         activeSessionId,
       );
-      if (!finalAnswer) {
-        const res = await tClient.tell(twinId, text);
-        finalAnswer = res.reply;
-      }
       const replyMsg: ThreadMessage = {
         kind: "replied_by_twin",
         at: new Date().toISOString(),
@@ -332,6 +336,8 @@ export default function TwinWorkbench({
       tClient.sessions(twinId).then((r) => setSessions(r.sessions || [])).catch(() => {});
     } catch {
       try {
+        // /tell takes no session id and writes to the main chat, so it can only stand in there.
+        if (activeSessionId !== "main") throw new Error("stream unavailable");
         const res = await tClient.tell(twinId, text);
         setChatMessages((prev) => [
           ...prev,
@@ -686,7 +692,7 @@ export default function TwinWorkbench({
 
                 {obStep === 1 && (
                   <>
-                    <input className="wb-input" value={obName} onChange={(e) => setObName(e.target.value)} placeholder="Nora" />
+                    <input className="wb-input" value={obName} onChange={(e) => setObName(e.target.value)} placeholder={tr("分身名字", "Twin name")} />
                     <div className="wb-chip-row">
                       {NAME_PRESETS.map((n) => (
                         <button key={n} type="button" className={`wb-lens-pill ${obName === n ? "is-active" : ""}`} onClick={() => setObName(n)}>
@@ -1007,8 +1013,8 @@ export default function TwinWorkbench({
                           }
                         }}
                         placeholder={tr(
-                          `告诉 ${twinName} 你想解决什么问题、想找什么样的人（或直接点下方意图卡/可干预点开始）…`,
-                          `Tell ${twinName} the problem or who you need to reach — or start from the Intent Card below…`,
+                          `告诉 ${twinName} 你想解决什么问题、想找什么样的人（或直接点下方找人方向或微调条件开始）…`,
+                          `Tell ${twinName} the problem or who you need to reach — or start from the Search Direction below…`,
                         )}
                       />
                       <div className="wb-composer-footer">
@@ -1149,27 +1155,27 @@ export default function TwinWorkbench({
                 <section className="wb-section">
                   <div className="wb-receipt">
                     <div>
-                      <strong>{tr("3 道硬门覆盖回执", "3 Hard Gates Receipt")}:</strong>{" "}
+                      <strong>{tr("筛选结果", "Screening summary")}:</strong>{" "}
                       {tr(
-                        `核验 ${searchResult.coverage_receipt?.total_evaluated ?? searchResult.best_matches.length} 位 · 通过 ${searchResult.best_matches.length} 位 · 剔除 ${searchResult.gated_out?.length ?? 0} 位 · 最高分 ${searchResult.coverage_receipt?.top_product ?? 0}/27 · 均分 ${searchResult.coverage_receipt?.avg_score_pct ?? 0}%`,
-                        `Evaluated ${searchResult.coverage_receipt?.total_evaluated ?? searchResult.best_matches.length} · Passed ${searchResult.best_matches.length} · Gated out ${searchResult.gated_out?.length ?? 0} · Top F×P×T ${searchResult.coverage_receipt?.top_product ?? 0}/27 · Avg ${searchResult.coverage_receipt?.avg_score_pct ?? 0}%`,
+                        `核验 ${searchResult.coverage_receipt?.total_evaluated ?? searchResult.best_matches.length} 位 · 通过 ${searchResult.best_matches.length} 位 · 未通过 ${searchResult.gated_out?.length ?? 0} 位 · 最高分 ${searchResult.coverage_receipt?.top_product ?? 0}/27 · 均分 ${searchResult.coverage_receipt?.avg_score_pct ?? 0}%`,
+                        `Evaluated ${searchResult.coverage_receipt?.total_evaluated ?? searchResult.best_matches.length} · Passed ${searchResult.best_matches.length} · Filtered out ${searchResult.gated_out?.length ?? 0} · Top score ${searchResult.coverage_receipt?.top_product ?? 0}/27 · Avg ${searchResult.coverage_receipt?.avg_score_pct ?? 0}%`,
                       )}
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
                       {(searchResult.gated_out?.length ?? 0) > 0 && (
                         <button type="button" className="wb-btn-sm" onClick={() => setShowGatedOut((v) => !v)}>
-                          {showGatedOut ? tr("收起已剔除", "Hide gated out") : tr(`被硬门剔除 (${searchResult.gated_out?.length})`, `Gated out (${searchResult.gated_out?.length})`)}
+                          {showGatedOut ? tr("收起未通过人选", "Hide filtered out") : tr(`查看未通过人选 (${searchResult.gated_out?.length})`, `Filtered out (${searchResult.gated_out?.length})`)}
                         </button>
                       )}
                       <button type="button" className="wb-btn-sm" onClick={() => setSearchResult(null)}>
-                        {tr("返回意图卡", "Back to Intent Card")}
+                        {tr("返回找人方向", "Back to Search Direction")}
                       </button>
                     </div>
                   </div>
 
                   {showGatedOut && (searchResult.gated_out?.length ?? 0) > 0 && (
                     <div className="wb-card" style={{ marginBottom: 14, background: "#fffaf8", borderColor: "#f0d9cf" }}>
-                      <strong style={{ fontSize: 13 }}>{tr("未通过硬门的人选", "Gated-out candidates")}</strong>
+                      <strong style={{ fontSize: 13 }}>{tr("未通过筛选的人选", "Filtered-out candidates")}</strong>
                       {(searchResult.gated_out || []).map((g) => (
                         <div key={g.id} style={{ fontSize: 12.5, color: "#6c483d", marginTop: 6 }}>
                           • <strong>{g.name}</strong> ({g.company || g.role}) — {(g.gates || []).filter((x) => !x.passed).map((x) => x.detail).join("; ")}
@@ -1336,6 +1342,7 @@ export default function TwinWorkbench({
         onConnectOAuth={handleConnectOAuth}
         onRevokeGrant={handleRevokeGrant}
         onReplayOnboarding={() => {
+          seedOnboarding(profile);
           setObStep(1);
           setOnboardingOpen(true);
         }}
