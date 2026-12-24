@@ -3,6 +3,7 @@ import { tr } from "../i18n";
 import { twinClient } from "../api/twin";
 import { TwinSessionProvider } from "../twin/TwinSession";
 import MemoryWorkspace from "../twin/MemoryWorkspace";
+import "../twin/twin-v2.css";
 import type {
   OpenOAuthGrant,
   ScoutSourcesResponse,
@@ -412,9 +413,13 @@ export default function TwinGrowthModal({
           ) : (
             <div className="wb-sea-host">
               {twinId ? (
-                <TwinSessionProvider value={{ client: seaClient, subject: null, getToken }}>
-                  <MemoryWorkspace twinId={twinId} onOpenOverview={() => setTab("growth")} />
-                </TwinSessionProvider>
+                <div className="tv2-root" style={{ height: "100%", minHeight: "100%", overflowY: "auto" }}>
+                  <div className="tv2-memory-immersive" style={{ minHeight: "100%", padding: "16px 20px" }}>
+                    <TwinSessionProvider value={{ client: seaClient, subject: null, getToken }}>
+                      <MemoryWorkspace twinId={twinId} onOpenOverview={() => setTab("growth")} />
+                    </TwinSessionProvider>
+                  </div>
+                </div>
               ) : (
                 <div style={{ padding: 36, color: "#cbd5e1", textAlign: "center" }}>
                   {tr("正在初始化你的 15D 识海…", "Initializing your 15D Memory Sea…")}
