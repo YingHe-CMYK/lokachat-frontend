@@ -638,7 +638,7 @@ export default function TwinWorkbench({
         </aside>
 
         {/* ── Right Main Workspace Pane ── */}
-        <div className={`wb-workspace ${mode === "lokaworld" ? "is-embed" : ""}`}>
+        <div className={`wb-workspace ${mode === "lokaworld" || mode === "people" ? "is-embed" : ""}`}>
           {lockedToast && (
             <div
               style={{
@@ -1063,45 +1063,73 @@ export default function TwinWorkbench({
               </section>
             </main>
           ) : (
-            /* ── Nested Find People Agent Workspace ── */
-            <main className="wb-main">
-              <section className={`wb-hero-wrap ${searchResult ? "is-compact" : ""}`}>
-                <button type="button" className="wb-mascot-peek" onClick={() => setTwinModalOpen(true)}>
-                  <img src="/twin-mascot.webp" alt={twinName} className="wb-mascot-img" />
-                  <span className="wb-mascot-tip">
-                    🔍 {tr("找人 Agent · 已挂载", "Find People Agent · Connected to")} {twinName} ({similarity.similarity_pct}%)
+            /* ── Nested Find People Agent Workspace (Same embedded app frame & bar as LokaWorld) ── */
+            <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
+              <div className="wb-embed-bar">
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="wb-dot" />
+                  <strong>🔍 {tr("找人 Agent", "Find People Agent")}</strong>
+                  <span className="wb-agent-tag">{tr("3 硬门 · 合×路×时机", "3 Hard Gates · F×P×T")}</span>
+                  <span style={{ color: "#60758a", fontSize: 12 }}>
+                    {tr(`已挂载分身 ${twinName} (${similarity.similarity_pct}%)`, `Grounded in ${twinName} (${similarity.similarity_pct}%)`)}
                   </span>
-                </button>
-
-                <div className="wb-composer">
-                  <textarea
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void runSearch();
-                      }
-                    }}
-                    placeholder={tr(
-                      `告诉 ${twinName} 你想解决什么问题、想找什么样的人（或直接点下方意图卡/可干预点开始）…`,
-                      `Tell ${twinName} the problem or who you need to reach — or start from the Intent Card below…`,
-                    )}
-                  />
-                  <div className="wb-composer-footer">
-                    <div className="wb-lens-row">
-                      {BIASES.map((b) => (
-                        <button key={b.id} type="button" className={`wb-lens-pill ${activeBias === b.id ? "is-active" : ""}`} onClick={() => setActiveBias(b.id)}>
-                          {tr(b.zh, b.en)}
-                        </button>
-                      ))}
-                    </div>
-                    <button type="button" className="wb-send-btn" disabled={searching} onClick={() => void runSearch()}>
-                      {searching ? tr("正在核验检索…", "Searching & verifying…") : tr("开始找人 →", "Find People →")}
-                    </button>
-                  </div>
                 </div>
-              </section>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {searchResult && (
+                    <button type="button" className="wb-btn-sm" onClick={() => setSearchResult(null)}>
+                      ↺ {tr("新检索 / 意图卡", "Intent Card")}
+                    </button>
+                  )}
+                  <button type="button" className="wb-btn-sm" onClick={() => setMode("ledger")}>
+                    📒 {tr("押注账本", "Ledger")} {bets.length > 0 ? `(${bets.length})` : ""}
+                  </button>
+                  <button type="button" className="wb-btn-sm" onClick={() => setMode("messages")}>
+                    📨 {tr("接待消息", "Messages")} {rooms.length > 0 ? `(${rooms.length})` : ""}
+                  </button>
+                  <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
+                    ← {tr("回分身对话", "Back to Chat")}
+                  </button>
+                </div>
+              </div>
+              <div style={{ flex: 1, overflowY: "auto" }}>
+                <main className="wb-main" style={{ paddingTop: 18 }}>
+                  <section className={`wb-hero-wrap ${searchResult ? "is-compact" : ""}`} style={{ marginTop: 4 }}>
+                    <button type="button" className="wb-mascot-peek" onClick={() => setTwinModalOpen(true)}>
+                      <img src="/twin-mascot.webp" alt={twinName} className="wb-mascot-img" />
+                      <span className="wb-mascot-tip">
+                        🔍 {tr("找人 Agent · 已挂载", "Find People Agent · Connected to")} {twinName} ({similarity.similarity_pct}%)
+                      </span>
+                    </button>
+
+                    <div className="wb-composer">
+                      <textarea
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void runSearch();
+                          }
+                        }}
+                        placeholder={tr(
+                          `告诉 ${twinName} 你想解决什么问题、想找什么样的人（或直接点下方意图卡/可干预点开始）…`,
+                          `Tell ${twinName} the problem or who you need to reach — or start from the Intent Card below…`,
+                        )}
+                      />
+                      <div className="wb-composer-footer">
+                        <div className="wb-lens-row">
+                          {BIASES.map((b) => (
+                            <button key={b.id} type="button" className={`wb-lens-pill ${activeBias === b.id ? "is-active" : ""}`} onClick={() => setActiveBias(b.id)}>
+                              {tr(b.zh, b.en)}
+                            </button>
+                          ))}
+                        </div>
+                        <button type="button" className="wb-send-btn" disabled={searching} onClick={() => void runSearch()}>
+                          {searching ? tr("正在核验检索…", "Searching & verifying…") : tr("开始找人 →", "Find People →")}
+                        </button>
+                      </div>
+                    </div>
+                  </section>
 
               {searchError && (
                 <div className="wb-section">
@@ -1339,6 +1367,8 @@ export default function TwinWorkbench({
                 </section>
               )}
             </main>
+              </div>
+            </div>
           )}
         </div>
       </div>
