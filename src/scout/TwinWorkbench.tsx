@@ -86,7 +86,7 @@ const DEFAULT_SIM: TwinV2Similarity = {
   breakdown: {},
 };
 
-type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "ledger" | "messages";
+type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -159,11 +159,10 @@ export default function TwinWorkbench({
   // LokaWorld iframe reload key
   const [lwKey, setLwKey] = useState(0);
 
-  // Settle bet form
-  const [settlingBetId, setSettlingBetId] = useState<string | null>(null);
-  const [settleOutcome, setSettleOutcome] = useState<"met" | "second_meeting" | "closed" | "declined" | "no_reply">("met");
-  const [settleReason] = useState("fit");
-  const [settleNote, setSettleNote] = useState("");
+  // Find People inline intent editing
+  const [editingIntent, setEditingIntent] = useState(false);
+  const [intentGoalDraft, setIntentGoalDraft] = useState("");
+  const [intentAvoidDraft, setIntentAvoidDraft] = useState("");
 
   const searchAbort = useRef<AbortController | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
@@ -360,31 +359,12 @@ export default function TwinWorkbench({
     );
   };
 
-  const handleLockBet = async (c: ScoutEvidenceMatch, pb: ScoutPlaybook) => {
-    const res = await api.lockV2Bet({
-      candidate_id: c.id,
-      candidate_name: c.name,
-      candidate_company: c.company,
-      playbook_id: pb.id,
-      playbook_title: tr(pb.title_zh, pb.title_en),
-      query: searchResult?.query || query,
-      fpt: c.fpt || {},
-      predictions: { p_meet: pb.p_meet, p_second: pb.p_second, p_deal: pb.p_deal },
+  const saveInlineIntent = async () => {
+    await handleSaveProfile({
+      goal: intentGoalDraft.trim(),
+      exclusions: intentAvoidDraft.trim(),
     });
-    setBets((prev) => [res.bet, ...prev]);
-    showToast(tr("已锁定不可篡改押注到账本 ✓", "Immutable bet locked to Ledger ✓"));
-  };
-
-  const handleSettleBet = async (betId: string) => {
-    const res = await api.settleV2Bet(betId, {
-      outcome: settleOutcome,
-      reason: settleReason,
-      note: settleNote.trim(),
-    });
-    setBets((prev) => prev.map((b) => (b.bet_id === betId ? res.bet : b)));
-    setSettlingBetId(null);
-    setSettleNote("");
-    showToast(tr("真实结局已入账并写入 15D 识海 ✓", "Outcome settled & synced to 15D Memory Sea ✓"));
+    setEditingIntent(false);
   };
 
   const openDraftFor = (c: ScoutEvidenceMatch, opener?: string) => {
@@ -822,81 +802,6 @@ export default function TwinWorkbench({
                 </div>
               </div>
             </div>
-          ) : mode === "ledger" ? (
-            /* ── Immutable Bet Ledger ── */
-            <main className="wb-main">
-              <section className="wb-section" style={{ marginTop: 0 }}>
-                <div className="wb-card">
-                  <div className="wb-card-head">
-                    <span className="wb-card-title">📒 {tr("不可篡改押注账本 · 现实对账", "Immutable Bet Ledger · Reality Settlement")}</span>
-                    <span style={{ fontSize: 12, color: "#556a7e" }}>
-                      {tr("每次押注锁定概率，见面后结算真实结果并校准下一次排序", "Lock predicted probabilities before outreach, settle reality to calibrate ranking")}
-                    </span>
-                  </div>
-                  {bets.length === 0 ? (
-                    <p style={{ color: "#5c7084", fontSize: 13.5, margin: "12px 0" }}>
-                      {tr("还没有锁定的押注。在「找人 Agent」结果卡的玩法里点「锁定押注」即可开始对账。", "No locked bets yet. Click 'Lock Bet' on any candidate playbook in Find People.")}
-                    </p>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {bets.map((b) => (
-                        <div key={b.bet_id} className="wb-pb-card">
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                            <div>
-                              <strong>{b.candidate_name}</strong> <span style={{ fontSize: 12.5, color: "#5c7084" }}>· {b.candidate_company}</span>
-                              <div style={{ fontSize: 12, color: "#3d566d", marginTop: 2 }}>{b.playbook_title}</div>
-                            </div>
-                            <span className="wb-sim-chip" style={b.status === "settled" ? undefined : { background: "#eef3f8", color: "#214a6b" }}>
-                              {b.status === "settled" ? `${tr("已结算", "Settled")}: ${b.outcome}` : tr("已锁定 · 待结算", "Locked · Pending")}
-                            </span>
-                          </div>
-                          <div className="wb-pb-probs">
-                            <span>{tr("合×路×时机", "F×P×T")}: {b.fpt?.product ?? "-"}/27</span>
-                            <span>{tr("会见面", "Meet")}: {b.predictions?.p_meet != null ? `${b.predictions.p_meet}%` : tr("不敢猜", "Uncertain")}</span>
-                            <span>{tr("二次会", "2nd Call")}: {b.predictions?.p_second != null ? `${b.predictions.p_second}%` : tr("不敢猜", "Uncertain")}</span>
-                            <span>{tr("成单", "Deal")}: {b.predictions?.p_deal != null ? `${b.predictions.p_deal}%` : tr("不敢猜", "Uncertain")}</span>
-                          </div>
-                          {b.status === "settled" ? (
-                            <div style={{ fontSize: 12, color: "#52677b" }}>
-                              {tr("归因", "Reason")}: {b.outcome_reason || "-"} {b.outcome_note ? `· ${b.outcome_note}` : ""}
-                            </div>
-                          ) : settlingBetId === b.bet_id ? (
-                            <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
-                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                {(["met", "second_meeting", "closed", "declined", "no_reply"] as const).map((o) => (
-                                  <button key={o} type="button" className={`wb-lens-pill ${settleOutcome === o ? "is-active" : ""}`} onClick={() => setSettleOutcome(o)}>
-                                    {o}
-                                  </button>
-                                ))}
-                              </div>
-                              <input
-                                className="wb-input"
-                                style={{ padding: "7px 10px", fontSize: 12.5 }}
-                                value={settleNote}
-                                onChange={(e) => setSettleNote(e.target.value)}
-                                placeholder={tr("一句话复盘原因", "One-line lesson")}
-                              />
-                              <div style={{ display: "flex", gap: 8 }}>
-                                <button type="button" className="wb-btn-sm is-green" onClick={() => void handleSettleBet(b.bet_id)}>
-                                  {tr("确认结算并写入识海", "Confirm & Sync to 15D Sea")}
-                                </button>
-                                <button type="button" className="wb-btn-sm" onClick={() => setSettlingBetId(null)}>
-                                  {tr("取消", "Cancel")}
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <button type="button" className="wb-btn-sm" onClick={() => setSettlingBetId(b.bet_id)}>
-                              {tr("记录真实结局", "Settle reality")}
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-            </main>
           ) : mode === "messages" ? (
             /* ── Two-Way Receptionist Invitation Messages ── */
             <main className="wb-main">
@@ -1019,12 +924,9 @@ export default function TwinWorkbench({
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   {searchResult && (
                     <button type="button" className="wb-btn-sm" onClick={() => setSearchResult(null)}>
-                      ↺ {tr("意图卡", "Intent Card")}
+                      ↺ {tr("返回找人方向", "Search Direction")}
                     </button>
                   )}
-                  <button type="button" className="wb-btn-sm" onClick={() => setMode("ledger")}>
-                    📒 {tr("跟进复盘", "Follow-ups")} {bets.length > 0 ? `(${bets.length})` : ""}
-                  </button>
                   <button type="button" className="wb-btn-sm" onClick={() => setMode("messages")}>
                     📨 {tr("接待消息", "Messages")} {rooms.length > 0 ? `(${rooms.length})` : ""}
                   </button>
@@ -1094,26 +996,74 @@ export default function TwinWorkbench({
                 <section className="wb-section">
                   <div className="wb-card">
                     <div className="wb-card-head">
-                      <span className="wb-card-title">🎯 {tr("分身先猜好的 6 栏意图卡", "Proactive 6-Field Intent Card")}</span>
+                      <span className="wb-card-title">🎯 {tr("当前找人方向（分身自动推断，可直接修改）", "Search Direction (Inferred by Twin · Editable)")}</span>
                       <div style={{ display: "flex", gap: 8 }}>
-                        <button type="button" className="wb-btn-sm" onClick={() => setTwinModalOpen(true)}>
-                          {tr("修改偏好/排除项", "Edit preferences")}
+                        <button
+                          type="button"
+                          className="wb-btn-sm"
+                          onClick={() => {
+                            if (!editingIntent) {
+                              setIntentGoalDraft(profile.goal || "");
+                              setIntentAvoidDraft(profile.exclusions || "");
+                            }
+                            setEditingIntent((v) => !v);
+                          }}
+                        >
+                          {editingIntent ? tr("取消编辑", "Cancel") : tr("修改目标与排除项", "Edit goal & exclusions")}
                         </button>
-                        <button type="button" className="wb-btn-sm is-primary" onClick={() => void runSearch(intentCard.want)}>
-                          {tr("按此意图试挑 5 位 →", "Run Try-Pick 5 →")}
+                        <button type="button" className="wb-btn-sm is-primary" onClick={() => void runSearch(profile.goal || intentCard.want)}>
+                          {tr("按此方向试挑 5 位 →", "Find Top 5 Matches →")}
                         </button>
                       </div>
                     </div>
-                    <div className="wb-intent-grid">
-                      <div className="wb-intent-cell"><label>{tr("想要什么", "Want")}</label><p>{intentCard.want}</p></div>
-                      <div className="wb-intent-cell"><label>{tr("成了长什么样", "Success looks like")}</label><p>{intentCard.success_looks_like}</p></div>
-                      <div className="wb-intent-cell"><label>{tr("不要什么（硬门 1）", "Avoid (Hard Gate 1)")}</label><p>{intentCard.avoid}</p></div>
-                      <div className="wb-intent-cell"><label>{tr("场景与节奏", "Type & Horizon")}</label><p>{intentCard.goal_type} · {intentCard.horizon}</p></div>
-                    </div>
+
+                    {editingIntent ? (
+                      <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 700, color: "#52677b", display: "block", marginBottom: 4 }}>
+                            {tr("你想找什么样的人（目标）", "Who are you looking for?")}
+                          </label>
+                          <textarea
+                            className="wb-input"
+                            rows={2}
+                            value={intentGoalDraft}
+                            onChange={(e) => setIntentGoalDraft(e.target.value)}
+                            placeholder={tr("例如：找投过 AI Infra / Web3 的种子轮投资人，要求有真实领投记录", "e.g. Seed investors who led AI Infra or Web3 rounds")}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 700, color: "#52677b", display: "block", marginBottom: 4 }}>
+                            {tr("不要什么人（硬排除条件，逗号分隔）", "Who to exclude (comma-separated)")}
+                          </label>
+                          <input
+                            className="wb-input"
+                            value={intentAvoidDraft}
+                            onChange={(e) => setIntentAvoidDraft(e.target.value)}
+                            placeholder={tr("例如：中介, 挂名顾问, 外包公司", "e.g. broker, advisor, agency")}
+                          />
+                        </div>
+                        <div>
+                          <button type="button" className="wb-btn-sm is-primary" onClick={() => void saveInlineIntent()}>
+                            {tr("保存找人方向", "Save direction")}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="wb-intent-grid">
+                        <div className="wb-intent-cell">
+                          <label>{tr("找人目标", "Goal")}</label>
+                          <p>{profile.goal || tr("暂未设置，点击右上角「修改目标与排除项」或在上方输入框直接输入", "Not set yet — click Edit above or type directly in the search box")}</p>
+                        </div>
+                        <div className="wb-intent-cell">
+                          <label>{tr("硬排除条件", "Exclusions")}</label>
+                          <p>{profile.exclusions || tr("排除中介、无实际作品的挂名顾问", "Cold brokers & title-only advisors without shipped work")}</p>
+                        </div>
+                      </div>
+                    )}
                     {interventions.length > 0 && (
                       <>
                         <div style={{ marginTop: 16, fontSize: 12.5, fontWeight: 700, color: "#4d6276" }}>
-                          ⚡ {tr("可干预点（每次只动一个条件，点「采纳并试挑」立即校准）", "Actionable Interventions (change 1 lever at a time)")}
+                          ⚡ {tr("一键微调条件（点「采纳并试挑」立即重排）", "Quick Search Levers (click to apply & run)")}
                         </div>
                         <div className="wb-iv-list">
                           {interventions.map((iv) => {
@@ -1123,8 +1073,8 @@ export default function TwinWorkbench({
                                 <span className="wb-iv-cat">{iv.category}</span>
                                 <div className="wb-iv-title">{tr(iv.title_zh, iv.title_en)}</div>
                                 <div className="wb-iv-meta">
-                                  <div><strong>{tr("动哪里：", "Change: ")}</strong>{tr(iv.change_what_zh, iv.change_what_en)}</div>
-                                  <div><strong>{tr("代价：", "Cost: ")}</strong>{tr(iv.cost_zh, iv.cost_en)}</div>
+                                  <div><strong>{tr("调整：", "Change: ")}</strong>{tr(iv.change_what_zh, iv.change_what_en)}</div>
+                                  <div><strong>{tr("代价：", "Trade-off: ")}</strong>{tr(iv.cost_zh, iv.cost_en)}</div>
                                 </div>
                                 <div className="wb-iv-actions">
                                   <button type="button" className="wb-btn-sm is-primary" onClick={() => applyIntervention(iv)}>
@@ -1241,9 +1191,6 @@ export default function TwinWorkbench({
                                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                     <button type="button" className="wb-btn-sm is-primary" onClick={() => openDraftFor(c, pb.opener_skeleton)}>
                                       {tr("起草与邀请", "Draft & Invite")}
-                                    </button>
-                                    <button type="button" className="wb-btn-sm" onClick={() => void handleLockBet(c, pb)}>
-                                      📌 {tr("加入跟进", "Track Follow-up")}
                                     </button>
                                   </div>
                                 </div>

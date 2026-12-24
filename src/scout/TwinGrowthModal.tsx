@@ -114,6 +114,19 @@ export default function TwinGrowthModal({
   };
 
   const saveLink = async (key: string) => {
+    const raw = (links[key] || "").trim();
+    if (raw && !/^https?:\/\//i.test(raw)) {
+      const fixed = `https://${raw}`;
+      const next = { ...links, [key]: fixed };
+      setLinks(next);
+      setSaving(true);
+      try {
+        await onSaveProfile({ manual_links: next });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     setSaving(true);
     try {
       await onSaveProfile({ manual_links: { ...links } });
@@ -356,7 +369,7 @@ export default function TwinGrowthModal({
                         <span className="wb-sim-chip">{item.bonus}</span>
                       </div>
                       <p style={{ margin: 0, fontSize: 12, color: "#556a7e" }}>{tr(item.descZh, item.descEn)}</p>
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                         <input
                           className="wb-input"
                           style={{ padding: "7px 10px", fontSize: 12.5 }}
@@ -364,13 +377,25 @@ export default function TwinGrowthModal({
                           onChange={(e) => setLinks((prev) => ({ ...prev, [item.key]: e.target.value }))}
                           placeholder={item.placeholder}
                         />
+                        {links[item.key]?.trim() && /^https?:\/\//i.test(links[item.key].trim()) && (
+                          <a
+                            href={links[item.key].trim()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="wb-btn-sm"
+                            style={{ textDecoration: "none" }}
+                            title={tr("打开链接", "Open link")}
+                          >
+                            ↗
+                          </a>
+                        )}
                         <button
                           type="button"
                           className="wb-btn-sm is-primary"
                           disabled={saving}
                           onClick={() => void saveLink(item.key)}
                         >
-                          {tr("保存", "Save")}
+                          {tr("保存并同步", "Save & Sync")}
                         </button>
                       </div>
                     </div>
