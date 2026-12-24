@@ -6,7 +6,7 @@ import {
   usePrivy,
 } from "@privy-io/react-auth";
 import { LangSwitch, tr } from "../i18n";
-import ScoutApp from "../scout/ScoutApp";
+import TwinWorkbench from "../scout/TwinWorkbench";
 import ScoutGuestRoom from "../scout/ScoutGuestRoom";
 import ScoutOAuthAuthorize from "../scout/ScoutOAuthAuthorize";
 import { parseJoinHash } from "../scout/scoutApi";
@@ -78,12 +78,19 @@ function Gate({ children }: { children: React.ReactNode }) {
       <main className="tv2-auth-stage">
         <div className="tv2-auth-split">
           <section className="tv2-auth-showcase" aria-hidden="false">
-            <span className="tv2-auth-eyebrow">
-              {tr("基于公开经历证据 · AI 找人", "Evidence-ranked people finder")}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+              <img
+                src="/twin-mascot.webp"
+                alt="Loka Twin"
+                style={{ width: 64, height: 64, borderRadius: 18, background: "#eef4fa", padding: 4 }}
+              />
+              <span className="tv2-auth-eyebrow" style={{ marginBottom: 0 }}>
+                {tr("1:1 数字分身 · 找人与模拟工作台", "1:1 Digital Twin · People & Worlds")}
+              </span>
+            </div>
             <h2 className="tv2-auth-hero-title">
-              {tr("找到真正", "Find people who’ve ")}
-              <em>{tr("做过这件事的人", "done it before")}</em>
+              {tr("让你的 1:1 分身找到", "Let your 1:1 Twin find people who’ve ")}
+              <em>{tr("真正做过这件事的人", "done it before")}</em>
             </h2>
             <p className="tv2-auth-hero-desc">
               {tr(
@@ -374,7 +381,7 @@ function VerifiedTwin() {
     return <ScoutOAuthAuthorize getToken={() => getToken.current()} />;
   }
   return (
-    <ScoutApp
+    <TwinWorkbench
       key={user.id}
       getToken={() => getToken.current()}
       onLogout={() => void logout()}
@@ -446,7 +453,7 @@ export default function TwinEntry() {
     if (window.location.pathname === "/oauth/authorize") {
       return <ScoutOAuthAuthorize />;
     }
-    return <ScoutApp />;
+    return <TwinWorkbench />;
   }
 
   return (

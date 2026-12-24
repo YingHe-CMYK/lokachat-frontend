@@ -1,0 +1,742 @@
+/* WorkBuddy-inspired LokaChat Twin v2 Workbench Styles */
+.wb-shell {
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% -10%, #eef5fb 0%, #f7f9fc 42%, #f4f6f9 100%);
+  color: #142230;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 58px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(247, 249, 252, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(20, 34, 48, 0.06);
+}
+
+.wb-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-nora-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #dde5ef;
+  background: #ffffff;
+  color: #142230;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.wb-nora-pill:hover {
+  border-color: #9cb6d0;
+  box-shadow: 0 2px 8px rgba(24, 52, 76, 0.07);
+}
+.wb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1e875c;
+  box-shadow: 0 0 0 3px rgba(30, 135, 92, 0.16);
+}
+.wb-sim-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: #166a47;
+  background: #e7f6ee;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.wb-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e1e8f0;
+  background: #fff;
+  color: #2c4054;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wb-top-btn:hover {
+  background: #f2f6fa;
+  border-color: #c5d4e4;
+}
+.wb-top-btn.is-active {
+  background: #18344c;
+  color: #fff;
+  border-color: #18344c;
+}
+.wb-badge {
+  background: #18344c;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 1px 6px;
+  font-weight: 600;
+}
+.wb-top-btn.is-active .wb-badge {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* ── Main Centered Canvas ── */
+.wb-main {
+  flex: 1;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.wb-main.is-wide {
+  max-width: 1320px;
+  padding: 16px 20px 24px;
+}
+
+/* ── Peeking Cartoon Twin + Super Input ── */
+.wb-hero-wrap {
+  width: 100%;
+  max-width: 780px;
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.wb-hero-wrap.is-compact {
+  margin-top: 4px;
+}
+
+.wb-mascot-peek {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: -18px;
+  z-index: 2;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.2s ease;
+}
+.wb-mascot-peek:hover {
+  transform: translateY(-4px);
+}
+.wb-mascot-img {
+  width: 92px;
+  height: 92px;
+  object-fit: contain;
+  border-radius: 22px;
+  filter: drop-shadow(0 8px 16px rgba(24, 52, 76, 0.12));
+}
+.wb-mascot-tip {
+  margin-top: -6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1c4464;
+  background: #ffffff;
+  border: 1px solid #d9e5f1;
+  padding: 3px 10px;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(20, 34, 48, 0.06);
+}
+
+.wb-composer {
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 22px;
+  padding: 18px 18px 14px;
+  box-shadow: 0 12px 34px rgba(24, 52, 76, 0.07);
+  position: relative;
+  z-index: 3;
+}
+.wb-composer textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: #142230;
+  background: transparent;
+  min-height: 54px;
+  font-family: inherit;
+}
+.wb-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f3f7;
+  flex-wrap: wrap;
+}
+.wb-lens-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wb-lens-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e1e8f0;
+  background: #f8fafc;
+  color: #465b70;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wb-lens-pill.is-active {
+  background: #18344c;
+  color: #fff;
+  border-color: #18344c;
+}
+.wb-send-btn {
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: none;
+  background: #18344c;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wb-send-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ── Agent Switcher Pills (WorkBuddy Style) ── */
+.wb-agent-pills {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid #dce5f0;
+  background: #ffffff;
+  color: #24394d;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.wb-agent-pill:hover {
+  border-color: #9cb6d0;
+  transform: translateY(-1px);
+}
+.wb-agent-pill.is-active {
+  background: #18344c;
+  color: #ffffff;
+  border-color: #18344c;
+  box-shadow: 0 6px 16px rgba(24, 52, 76, 0.18);
+}
+.wb-agent-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #edf3f9;
+  color: #4b657d;
+}
+.wb-agent-pill.is-active .wb-agent-tag {
+  background: rgba(255, 255, 255, 0.2);
+  color: #eef5fb;
+}
+
+/* ── Proactive 6-Field Intent Card & Interventions ── */
+.wb-section {
+  width: 100%;
+  max-width: 780px;
+  margin-top: 22px;
+}
+.wb-card {
+  background: #ffffff;
+  border: 1px solid #e1e8f0;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 4px 16px rgba(20, 34, 48, 0.04);
+}
+.wb-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.wb-card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #142230;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-intent-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+@media (max-width: 680px) {
+  .wb-intent-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wb-intent-cell {
+  background: #f8fafc;
+  border: 1px solid #ebf0f5;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.wb-intent-cell label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #60758a;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+.wb-intent-cell p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1c2d3e;
+}
+
+.wb-iv-list {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 680px) {
+  .wb-iv-list {
+    grid-template-columns: 1fr;
+  }
+}
+.wb-iv-card {
+  border: 1px solid #e1e8f0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #fcfdff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-iv-card.is-picked {
+  border-color: #1e875c;
+  background: #f2fbf6;
+}
+.wb-iv-cat {
+  font-size: 11px;
+  font-weight: 700;
+  color: #245577;
+  background: #eaf2f9;
+  padding: 2px 7px;
+  border-radius: 999px;
+  align-self: flex-start;
+}
+.wb-iv-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #142230;
+}
+.wb-iv-meta {
+  font-size: 12px;
+  color: #52677b;
+  line-height: 1.45;
+}
+.wb-iv-actions {
+  margin-top: 4px;
+  display: flex;
+  gap: 6px;
+}
+.wb-btn-sm {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #d5e0ec;
+  background: #fff;
+  color: #1e354b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-btn-sm.is-primary {
+  background: #18344c;
+  color: #fff;
+  border-color: #18344c;
+}
+.wb-btn-sm.is-green {
+  background: #1e875c;
+  color: #fff;
+  border-color: #1e875c;
+}
+
+/* ── Results: Coverage Receipt + Fit x Path x Timing Cards ── */
+.wb-receipt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #eef5fb;
+  border: 1px solid #d4e3f2;
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: #1c3a54;
+}
+
+.wb-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wb-cand-card {
+  background: #ffffff;
+  border: 1px solid #dfe7f0;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 4px 14px rgba(20, 34, 48, 0.04);
+}
+.wb-cand-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.wb-cand-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wb-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: #e9f1f8;
+  color: #18344c;
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.wb-score-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wb-fpt-pill {
+  background: #18344c;
+  color: #fff;
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.wb-pct-pill {
+  background: #e7f6ee;
+  color: #166a47;
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.wb-fpt-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 680px) {
+  .wb-fpt-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wb-fpt-box {
+  background: #f8fafc;
+  border: 1px solid #e9eef4;
+  border-radius: 12px;
+  padding: 9px 11px;
+}
+.wb-fpt-box strong {
+  font-size: 12.5px;
+  color: #142230;
+  display: flex;
+  justify-content: space-between;
+}
+.wb-fpt-box small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #556a7e;
+  line-height: 1.4;
+}
+
+.wb-playbook-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 680px) {
+  .wb-playbook-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wb-pb-card {
+  border: 1px solid #e1e8f0;
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: #fcfdff;
+}
+.wb-pb-card.is-rec {
+  border-color: #9dc3e2;
+  background: #f5f9fd;
+}
+.wb-pb-probs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #214a6b;
+}
+
+/* ── Nested LokaWorld Iframe Workspace ── */
+.wb-embed-frame-wrap {
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(20, 34, 48, 0.08);
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 148px);
+  min-height: 580px;
+}
+.wb-embed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #f7f9fc;
+  border-bottom: 1px solid #e4ebf3;
+  font-size: 13px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-embed-iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+  background: #0d131a;
+}
+
+/* ── 1:1 Twin Growth + 15D Memory Sea Modal ── */
+.wb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 27, 40, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.wb-modal {
+  width: 100%;
+  max-width: 820px;
+  max-height: 90vh;
+  background: #f6f8fb;
+  border-radius: 22px;
+  border: 1px solid #dce5f0;
+  box-shadow: 0 24px 64px rgba(15, 27, 40, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wb-modal.is-sea {
+  max-width: 1060px;
+}
+.wb-modal-head {
+  padding: 14px 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e6ecf3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wb-modal-tabs {
+  display: inline-flex;
+  background: #eef3f8;
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+.wb-modal-tab {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #4d6276;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-modal-tab.is-active {
+  background: #ffffff;
+  color: #142230;
+  box-shadow: 0 2px 6px rgba(20, 34, 48, 0.08);
+}
+.wb-modal-body {
+  padding: 18px 20px 24px;
+  overflow-y: auto;
+  flex: 1;
+}
+.wb-growth-hero {
+  background: #ffffff;
+  border: 1px solid #e4ebf3;
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.wb-growth-avatar {
+  width: 112px;
+  height: 112px;
+  border-radius: 22px;
+  background: #eef3f8;
+  object-fit: contain;
+  padding: 8px;
+}
+.wb-growth-pct {
+  font-size: 36px;
+  font-weight: 800;
+  color: #1a7f56;
+  line-height: 1;
+}
+.wb-sim-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #e7edf4;
+  overflow: hidden;
+  margin: 10px 0 8px;
+}
+.wb-sim-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1a7f56, #2aa673);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+.wb-sources-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .wb-sources-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wb-source-card {
+  background: #ffffff;
+  border: 1px solid #e4ebf3;
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wb-sea-host {
+  height: 68vh;
+  min-height: 460px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0b1118;
+}
+
+/* ── 3-Step Onboarding Card ── */
+.wb-ob-card {
+  width: 100%;
+  max-width: 580px;
+  margin-top: 28px;
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 22px;
+  padding: 26px 28px;
+  box-shadow: 0 14px 38px rgba(24, 52, 76, 0.08);
+}
+.wb-chip-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 16px;
+}
+.wb-input {
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid #d5e0ec;
+  font-size: 14px;
+  color: #142230;
+  outline: none;
+  box-sizing: border-box;
+}
+.wb-input:focus {
+  border-color: #18344c;
+}

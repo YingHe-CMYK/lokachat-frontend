@@ -98,6 +98,46 @@ export interface OpenOAuthGrant {
   updated_at: string;
 }
 
+export interface ScoutHardGate {
+  id: string;
+  label_en: string;
+  label_zh: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ScoutFptScore {
+  fit: number;
+  fit_reason: string;
+  path: number;
+  path_reason: string;
+  timing: number;
+  timing_reason: string;
+  product: number;
+  max_product: number;
+}
+
+export interface ScoutTenCheck {
+  id: string;
+  dim: string;
+  passed: boolean;
+  q: string;
+}
+
+export interface ScoutPlaybook {
+  id: string;
+  title_en: string;
+  title_zh: string;
+  recommended: boolean;
+  confidence: "medium" | "uncertain";
+  p_meet: number | null;
+  p_second: number | null;
+  p_deal: number | null;
+  uncertain_label: string;
+  bottleneck: string;
+  opener_skeleton: string;
+}
+
 export interface ScoutEvidenceMatch {
   rank: string;
   id: string;
@@ -120,6 +160,15 @@ export interface ScoutEvidenceMatch {
   contact_route: "email" | "linkedin" | "x" | "none";
   origin: "live" | "directory";
   warm_path?: string;
+  gates_passed?: boolean;
+  gates?: ScoutHardGate[];
+  fpt?: ScoutFptScore;
+  score_pct?: number;
+  passed_checks?: number;
+  total_checks?: number;
+  dimensions?: Record<string, number>;
+  ten_checks?: ScoutTenCheck[];
+  playbooks?: ScoutPlaybook[];
 }
 
 export interface ScoutSearchResponse {
@@ -127,7 +176,16 @@ export interface ScoutSearchResponse {
   summary_title: string;
   suggested_focus: string[];
   lead_note: string;
+  bias_used?: string;
   best_matches: ScoutEvidenceMatch[];
+  gated_out?: ScoutEvidenceMatch[];
+  coverage_receipt?: {
+    total_evaluated: number;
+    passed_gates: number;
+    gated_out_count: number;
+    top_product: number;
+    avg_score_pct: number;
+  };
   related: ScoutDirectoryPerson[];
   trace: {
     found: number;
@@ -136,6 +194,85 @@ export interface ScoutSearchResponse {
     elapsed_sec: number;
     sources: { source: string; found: number; status: string }[];
   };
+}
+
+export interface TwinV2Profile {
+  owner_id: string;
+  twin_name: string;
+  role: string;
+  bias: "evidence" | "demand" | "owner" | "balanced" | string;
+  tone: "Brief" | "Warm" | "Direct" | string;
+  goal: string;
+  exclusions: string;
+  onboarded: boolean;
+  manual_links: Record<string, string>;
+  feedback_prefs: Record<string, { good: number; bad: number }>;
+  excluded_ids: string[];
+  updated_at: string;
+}
+
+export interface TwinV2Similarity {
+  similarity_pct: number;
+  connected_count: number;
+  training_steps_done: number;
+  training_steps_total: number;
+  traces_monitored: number;
+  breakdown: Record<string, number>;
+}
+
+export interface TwinV2IntentCard {
+  want: string;
+  for_whom: string;
+  success_looks_like: string;
+  avoid: string;
+  goal_type: string;
+  horizon: string;
+}
+
+export interface TwinV2Intervention {
+  id: string;
+  category: string;
+  title_en: string;
+  title_zh: string;
+  change_what_en: string;
+  change_what_zh: string;
+  impact_en: string;
+  impact_zh: string;
+  cost_en: string;
+  cost_zh: string;
+  fail_if_en: string;
+  fail_if_zh: string;
+  bias_override: string;
+  query_append: string;
+}
+
+export interface TwinV2Bet {
+  bet_id: string;
+  owner_id: string;
+  candidate_id: string;
+  candidate_name: string;
+  candidate_company: string;
+  playbook_id: string;
+  playbook_title: string;
+  query: string;
+  fpt: Partial<ScoutFptScore>;
+  predictions: { p_meet?: number | null; p_second?: number | null; p_deal?: number | null };
+  status: "locked" | "settled";
+  outcome: string;
+  outcome_reason: string;
+  outcome_note: string;
+  created_at: string;
+  settled_at: string | null;
+}
+
+export interface TwinV2StateResponse {
+  twin_id: string;
+  profile: TwinV2Profile;
+  similarity: TwinV2Similarity;
+  memory_count: number;
+  intent_card: TwinV2IntentCard;
+  interventions: TwinV2Intervention[];
+  bets: TwinV2Bet[];
 }
 
 export interface ScoutRoomMessage {
@@ -214,11 +351,11 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
       return data.profile;
     },
 
-    async search(query: string, signal?: AbortSignal): Promise<ScoutSearchResponse> {
+    async search(query: string, signal?: AbortSignal, bias?: string): Promise<ScoutSearchResponse> {
       const r = await fetch(`${API_BASE}/search`, {
         method: "POST",
         headers: await authHeaders(getToken),
-        body: JSON.stringify({ query }),
+        body: JSON.stringify({ query, bias: bias || "" }),
         signal,
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -360,6 +497,79 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
         headers: await authHeaders(getToken),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    },
+
+    async getV2State(): Promise<TwinV2StateResponse> {
+      const r = await fetch(`${API_BASE}/v2/state`, { headers: await authHeaders(getToken) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as TwinV2StateResponse;
+    },
+
+    async updateV2Profile(patch: Partial<TwinV2Profile>): Promise<TwinV2StateResponse> {
+      const r = await fetch(`${API_BASE}/v2/profile`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(patch),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as TwinV2StateResponse;
+    },
+
+    async getV2Intent(query: string): Promise<{ intent_card: TwinV2IntentCard; interventions: TwinV2Intervention[] }> {
+      const r = await fetch(`${API_BASE}/v2/intent`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ query }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { intent_card: TwinV2IntentCard; interventions: TwinV2Intervention[] };
+    },
+
+    async sendV2Feedback(body: {
+      candidate_id: string;
+      verdict: "useful" | "not_useful";
+      tags?: string[];
+      exclude?: boolean;
+    }): Promise<{ ok: boolean; profile: TwinV2Profile }> {
+      const r = await fetch(`${API_BASE}/v2/feedback`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { ok: boolean; profile: TwinV2Profile };
+    },
+
+    async lockV2Bet(body: {
+      candidate_id: string;
+      candidate_name: string;
+      candidate_company: string;
+      playbook_id: string;
+      playbook_title: string;
+      query: string;
+      fpt: Partial<ScoutFptScore>;
+      predictions: { p_meet?: number | null; p_second?: number | null; p_deal?: number | null };
+    }): Promise<{ bet: TwinV2Bet }> {
+      const r = await fetch(`${API_BASE}/v2/bets`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { bet: TwinV2Bet };
+    },
+
+    async settleV2Bet(
+      betId: string,
+      body: { outcome: "met" | "second_meeting" | "closed" | "declined" | "no_reply"; reason?: string; note?: string },
+    ): Promise<{ bet: TwinV2Bet }> {
+      const r = await fetch(`${API_BASE}/v2/bets/${encodeURIComponent(betId)}/settle`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { bet: TwinV2Bet };
     },
   };
 }
