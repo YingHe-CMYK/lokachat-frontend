@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  DIRECT_PROVIDER_PRESETS,
+  hasConfiguredDirectLlm,
+  testDirectLlmConnection,
+  type DirectLlmTestResult,
+} from '../api/directLlm';
+import {
   createPassportCommitment,
   fetchGitHubAgents,
   fetchSystemIntegrations,
@@ -7,9 +13,11 @@ import {
   fetchTwinPermissions,
   listPeople,
   readByokConfig,
+  readServerUrl,
   saveTwinPermissions,
   verifyPassportCommitment,
   writeByokConfig,
+  writeServerUrl,
   type ByokConfig,
   type PlatformPerson,
   type SystemIntegrationsStatus,
@@ -47,6 +55,7 @@ import {
   IconTrash,
   IconUnlock,
   IconX,
+  IconZap,
 } from './Icons';
 
 export type ActiveModalType = null | 'nostr' | 'models' | 'sources' | 'directory';
@@ -210,12 +219,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [integrations, setIntegrations] = useState<SystemIntegrationsStatus | null>(null);
   const [loadingIntegrations, setLoadingIntegrations] = useState(false);
   const [byok, setByok] = useState<ByokConfig>(() => readByokConfig());
+  const [testingLlm, setTestingLlm] = useState(false);
+  const [testResult, setTestResult] = useState<DirectLlmTestResult | null>(null);
+  const [serverUrlInput, setServerUrlInput] = useState<string>(() => readServerUrl());
+  const [serverPanelOpen, setServerPanelOpen] = useState(false);
 
-  // ---------------- Personal Twin Center State (Real SQLite Ledger & Permissions) ----------------
+  // ---------------- Personal Twin Center State (SQLite or Standalone SHA-256) ----------------
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialSourcesTab);
   const [twinInput, setTwinInput] = useState(twinName);
 
   const [passport, setPassport] = useState<TrustPassportLedger | null>(null);
+  const [passportStorageMode, setPassportStorageMode] = useState<'sqlite' | 'standalone_local' | null>(null);
   const [passportLoading, setPassportLoading] = useState(false);
   const [passportError, setPassportError] = useState('');
   const [cmtCounterparty, setCmtCounterparty] = useState('');
@@ -260,11 +274,13 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   useEffect(() => {
     if (activeModal === 'models') {
       setByok(readByokConfig());
+      setServerUrlInput(readServerUrl());
+      setTestResult(null);
       void refreshIntegrations();
     }
   }, [activeModal, refreshIntegrations]);
 
-  // Load real SQLite Trust Passport & Persisted Permissions when Twin Center opens
+  // Load real Trust Passport (SQLite when online, SHA-256 Local Ledger when standalone)
   const refreshPassport = useCallback(async () => {
     setPassportLoading(true);
     setPassportError('');
@@ -272,14 +288,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       const res = await fetchTrustPassport(accountId);
       if (res.ok && res.passport) {
         setPassport(res.passport);
+        setPassportStorageMode(res.storageMode || (apiConnected ? 'sqlite' : 'standalone_local'));
       } else {
         setPassport(null);
-        setPassportError(res.error || 'Could not load Trust Passport from backend.');
+        setPassportError(res.error || 'Could not load Trust Passport ledger.');
       }
     } finally {
       setPassportLoading(false);
     }
-  }, [accountId]);
+  }, [accountId, apiConnected]);
 
   useEffect(() => {
     if (activeModal !== 'sources') return;
@@ -493,9 +510,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       });
       if (res.ok && res.passport) {
         setPassport(res.passport);
+        if (res.storageMode) setPassportStorageMode(res.storageMode);
         setCmtCounterparty('');
         setCmtCriterion('');
-        onToast('Commitment appended to SQLite SHA-256 ledger');
+        onToast(
+          res.storageMode === 'standalone_local'
+            ? 'Commitment sealed in local SHA-256 ledger'
+            : 'Commitment appended to SQLite SHA-256 ledger',
+        );
       } else {
         onToast(res.error || 'Could not create commitment');
       }
@@ -513,6 +535,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       const res = await verifyPassportCommitment(commitmentId, status);
       if (res.ok && res.passport) {
         setPassport(res.passport);
+        if (res.storageMode) setPassportStorageMode(res.storageMode);
         onToast(
           status === 'fulfilled_on_time'
             ? `Verified on-time · Tier ${res.passport.tier} ($${res.passport.credit_limit_usd.toLocaleString()})`
@@ -903,21 +926,33 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
           </>
         )}
 
-        {/* ======================== 2. MODELS & REAL INTEGRATIONS MODAL ======================== */}
+        {/* ======================== 2. MODELS & DIRECT API MODAL ======================== */}
         {activeModal === 'models' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconCpu size={15} />
                 <h2>Models &amp; API</h2>
-                {byok.provider ? (
-                  <span className="tv-verified-pill">BYOK · {byok.provider}</span>
-                ) : integrations?.llm.configured ? (
+                {hasConfiguredDirectLlm(byok) ? (
                   <span className="tv-verified-pill">
-                    Live · {integrations.llm.active_provider}
+                    <span className="tv-dot-live" />
+                    <span>
+                      {integrations?.ok
+                        ? `Connected · ${byok.provider}`
+                        : `Standalone Direct API · ${byok.provider}`}
+                    </span>
+                  </span>
+                ) : integrations?.ok ? (
+                  <span className="tv-verified-pill">
+                    <span className="tv-dot-live" />
+                    <span>
+                      {integrations.llm.configured
+                        ? `Connected to Loka Server · ${integrations.llm.active_provider}`
+                        : 'Connected to Loka Server'}
+                    </span>
                   </span>
                 ) : (
-                  <span className="tv-mono-pill">No LLM Key Configured</span>
+                  <span className="tv-mono-pill">Add API Key to Start</span>
                 )}
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
@@ -927,90 +962,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
             <div className="tv-modal-body">
               <div className="tv-stack">
-                {/* Honest Real-Time Backend Integrations Dashboard */}
-                <div className="tv-card">
-                  <div className="tv-row-between" style={{ marginBottom: 10 }}>
-                    <div className="tv-eyebrow">Backend Integrations Status (Live Probe)</div>
-                    <button
-                      type="button"
-                      className="tv-btn-ghost tv-btn-xs"
-                      disabled={loadingIntegrations}
-                      onClick={() => void refreshIntegrations()}
-                    >
-                      <IconRefresh size={11} />
-                      <span>{loadingIntegrations ? 'Probing…' : 'Refresh'}</span>
-                    </button>
-                  </div>
-
-                  {!integrations ? (
-                    <div className="tv-onboard-error">
-                      {loadingIntegrations
-                        ? 'Probing loka-platform integrations…'
-                        : 'Cannot reach /api/platform/api/v1/system/integrations (:8000).'}
-                    </div>
-                  ) : (
-                    <div className="tv-integrations-grid">
-                      <div className="tv-int-cell">
-                        <span>SQLite WAL</span>
-                        <strong className={integrations.database.ok ? 'is-ok' : 'is-off'}>
-                          {integrations.database.ok
-                            ? `Online · ${integrations.database.journal_mode.toUpperCase()}`
-                            : 'Offline'}
-                        </strong>
-                      </div>
-                      <div className="tv-int-cell">
-                        <span>World Compiler W(q,t)</span>
-                        <strong className={integrations.world_compiler.ok ? 'is-ok' : 'is-off'}>
-                          {integrations.world_compiler.ok
-                            ? `Ready · v${integrations.world_compiler.ontology_version}`
-                            : 'Offline'}
-                        </strong>
-                      </div>
-                      <div className="tv-int-cell">
-                        <span>Live LLM Gateway</span>
-                        <strong
-                          className={
-                            integrations.llm.configured || byok.apiKey || byok.provider === 'ollama'
-                              ? 'is-ok'
-                              : 'is-off'
-                          }
-                        >
-                          {byok.provider
-                            ? `BYOK (${byok.provider})`
-                            : integrations.llm.configured
-                              ? `${integrations.llm.active_provider} (${integrations.llm.available_models[0] || 'ready'})`
-                              : 'Unconfigured (add BYOK below)'}
-                        </strong>
-                      </div>
-                      <div className="tv-int-cell">
-                        <span>Email Delivery</span>
-                        <strong className={integrations.email.configured ? 'is-ok' : 'is-off'}>
-                          {integrations.email.configured
-                            ? `Live (${integrations.email.provider})`
-                            : 'Unconfigured (dev queue)'}
-                        </strong>
-                      </div>
-                      <div className="tv-int-cell">
-                        <span>Neural TTS</span>
-                        <strong className={integrations.tts.configured ? 'is-ok' : 'is-off'}>
-                          {integrations.tts.configured
-                            ? integrations.tts.providers.join(' / ')
-                            : 'Unconfigured (browser voice)'}
-                        </strong>
-                      </div>
-                      <div className="tv-int-cell">
-                        <span>WebRTC Signaling</span>
-                        <strong className={integrations.webrtc_signaling.ok ? 'is-ok' : 'is-off'}>
-                          {integrations.webrtc_signaling.ok
-                            ? `Ready (${integrations.webrtc_signaling.mode})`
-                            : 'Offline'}
-                        </strong>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Live BYOK Model Form (immediately active on POST /api/v1/chat/turn) */}
+                {/* 1-Click Direct API Provider Presets + Real Test & Save */}
                 <form
                   className="tv-card tv-stack"
                   onSubmit={(e) => {
@@ -1024,41 +976,70 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     writeByokConfig(cleaned);
                     onByokUpdated?.(cleaned);
                     onToast(
-                      cleaned.provider
-                        ? `Saved live BYOK (${cleaned.provider}${cleaned.model ? ` · ${cleaned.model}` : ''})`
-                        : 'Switched to server-configured / local Ollama model',
+                      hasConfiguredDirectLlm(cleaned)
+                        ? `Direct API saved (${cleaned.provider}${cleaned.model ? ` · ${cleaned.model}` : ''})`
+                        : 'Saved model settings',
                     );
                     onClose();
                   }}
                 >
-                  <div className="tv-eyebrow">Live BYOK Model Configuration (Browser-Only Storage)</div>
+                  <div className="tv-row-between">
+                    <div className="tv-eyebrow">Direct LLM API (Runs 100% Standalone · Browser-Only Key)</div>
+                    {hasConfiguredDirectLlm(byok) && (
+                      <span className="tv-caption">No backend required</span>
+                    )}
+                  </div>
 
-                  <label className="tv-field">
-                    <span>Provider</span>
-                    <select
-                      className="tv-input"
-                      value={byok.provider}
-                      onChange={(e) => {
-                        const nextProvider = e.target.value as ByokConfig['provider'];
-                        const preset = PROVIDER_DEFAULTS[nextProvider];
-                        setByok((prev) => ({
-                          ...prev,
-                          provider: nextProvider,
-                          baseUrl: preset.baseUrl,
-                          model: preset.model,
-                        }));
-                      }}
-                    >
-                      {(Object.keys(PROVIDER_DEFAULTS) as ByokConfig['provider'][]).map((k) => (
-                        <option key={k || 'auto'} value={k}>
-                          {PROVIDER_DEFAULTS[k].label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="tv-preset-grid" role="group" aria-label="1-Click API Provider Presets">
+                    {DIRECT_PROVIDER_PRESETS.map((preset) => {
+                      const isActive =
+                        byok.provider === preset.provider &&
+                        (byok.baseUrl.trim() === preset.baseUrl ||
+                          (preset.id === 'openai' && !byok.baseUrl.trim()) ||
+                          (preset.id === 'anthropic' && !byok.baseUrl.trim()) ||
+                          (preset.id === 'gemini' && !byok.baseUrl.trim()) ||
+                          (preset.id === 'ollama' && !byok.baseUrl.trim()));
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`tv-preset-card ${isActive ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setByok((prev) => ({
+                              ...prev,
+                              provider: preset.provider,
+                              baseUrl: preset.baseUrl,
+                              model: preset.model,
+                            }));
+                            setTestResult(null);
+                          }}
+                        >
+                          <strong>{preset.name}</strong>
+                          <span>{preset.tagline}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {byok.provider !== '' && (
                     <>
+                      {PROVIDER_DEFAULTS[byok.provider].needsKey && (
+                        <label className="tv-field">
+                          <span>API Key (stored only in your browser)</span>
+                          <input
+                            type="password"
+                            className="tv-input"
+                            autoComplete="off"
+                            placeholder={PROVIDER_DEFAULTS[byok.provider].placeholder}
+                            value={byok.apiKey}
+                            onChange={(e) => {
+                              setByok((p) => ({ ...p, apiKey: e.target.value }));
+                              setTestResult(null);
+                            }}
+                          />
+                        </label>
+                      )}
+
                       <div className="tv-grid-2">
                         <label className="tv-field">
                           <span>Model</span>
@@ -1067,7 +1048,10 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             className="tv-input"
                             placeholder={PROVIDER_DEFAULTS[byok.provider].model}
                             value={byok.model}
-                            onChange={(e) => setByok((p) => ({ ...p, model: e.target.value }))}
+                            onChange={(e) => {
+                              setByok((p) => ({ ...p, model: e.target.value }));
+                              setTestResult(null);
+                            }}
                           />
                         </label>
                         <label className="tv-field">
@@ -1077,24 +1061,26 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             className="tv-input"
                             placeholder={PROVIDER_DEFAULTS[byok.provider].baseUrl}
                             value={byok.baseUrl}
-                            onChange={(e) => setByok((p) => ({ ...p, baseUrl: e.target.value }))}
+                            onChange={(e) => {
+                              setByok((p) => ({ ...p, baseUrl: e.target.value }));
+                              setTestResult(null);
+                            }}
                           />
                         </label>
                       </div>
-
-                      {PROVIDER_DEFAULTS[byok.provider].needsKey && (
-                        <label className="tv-field">
-                          <span>API Key (sent per-turn only, never persisted on server)</span>
-                          <input
-                            type="password"
-                            className="tv-input"
-                            placeholder={PROVIDER_DEFAULTS[byok.provider].placeholder}
-                            value={byok.apiKey}
-                            onChange={(e) => setByok((p) => ({ ...p, apiKey: e.target.value }))}
-                          />
-                        </label>
-                      )}
                     </>
+                  )}
+
+                  {testResult && (
+                    <div
+                      className={`tv-test-status ${testResult.ok ? 'is-ok' : 'is-err'}`}
+                      role="status"
+                    >
+                      {testResult.ok ? <IconCheck size={13} /> : <IconZap size={13} />}
+                      <span>
+                        {testResult.ok ? `✓ ${testResult.detail}` : testResult.detail}
+                      </span>
+                    </div>
                   )}
 
                   <div className="tv-row-between">
@@ -1105,17 +1091,167 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         const cleared: ByokConfig = { provider: '', apiKey: '', baseUrl: '', model: '' };
                         setByok(cleared);
                         writeByokConfig(cleared);
+                        setTestResult(null);
                         onByokUpdated?.(cleared);
-                        onToast('Cleared browser BYOK key');
+                        onToast('Cleared browser API key');
                       }}
                     >
-                      Clear BYOK
+                      Clear
                     </button>
-                    <button type="submit" className="tv-btn-primary">
-                      Save &amp; Apply Live
-                    </button>
+
+                    <div className="tv-row-actions">
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-sm"
+                        disabled={testingLlm || !hasConfiguredDirectLlm(byok)}
+                        onClick={async () => {
+                          const cleaned: ByokConfig = {
+                            provider: byok.provider,
+                            apiKey: byok.apiKey.trim(),
+                            baseUrl: byok.baseUrl.trim(),
+                            model: byok.model.trim(),
+                          };
+                          setTestingLlm(true);
+                          setTestResult(null);
+                          try {
+                            const res = await testDirectLlmConnection(cleaned);
+                            setTestResult(res);
+                            if (res.ok) {
+                              writeByokConfig(cleaned);
+                              onByokUpdated?.(cleaned);
+                              onToast(`✓ ${res.detail}`);
+                            }
+                          } finally {
+                            setTestingLlm(false);
+                          }
+                        }}
+                      >
+                        <IconZap size={12} />
+                        <span>{testingLlm ? 'Testing…' : 'Test & Save'}</span>
+                      </button>
+                      <button type="submit" className="tv-btn-primary">
+                        Save &amp; Apply
+                      </button>
+                    </div>
                   </div>
                 </form>
+
+                {/* Collapsible Optional Loka Backend Server & Integrations Probe */}
+                <div className="tv-card">
+                  <div className="tv-row-between">
+                    <div>
+                      <div className="tv-eyebrow">Optional Loka Backend Server</div>
+                      <div className="tv-caption" style={{ marginTop: 2 }}>
+                        {integrations?.ok
+                          ? `Connected (${serverUrlInput || '/api/platform'}) · SQLite WAL + W(q,t) active`
+                          : 'Standalone Mode · Optional server not connected (app works without it)'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-xs"
+                      onClick={() => setServerPanelOpen((o) => !o)}
+                    >
+                      <span>{serverPanelOpen ? 'Hide' : 'Configure'}</span>
+                    </button>
+                  </div>
+
+                  {serverPanelOpen && (
+                    <div className="tv-stack" style={{ marginTop: 12 }}>
+                      <div className="tv-inline-form">
+                        <input
+                          type="text"
+                          className="tv-input"
+                          placeholder="/api/platform or https://api.yourdomain.com"
+                          value={serverUrlInput}
+                          onChange={(e) => setServerUrlInput(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-sm"
+                          disabled={loadingIntegrations}
+                          onClick={() => {
+                            writeServerUrl(serverUrlInput);
+                            void refreshIntegrations();
+                            onToast(
+                              serverUrlInput.trim()
+                                ? `Probing ${serverUrlInput.trim()}…`
+                                : 'Reset to default /api/platform proxy',
+                            );
+                          }}
+                        >
+                          <IconRefresh size={12} />
+                          <span>{loadingIntegrations ? 'Probing…' : 'Apply & Probe'}</span>
+                        </button>
+                      </div>
+
+                      {integrations ? (
+                        <div className="tv-integrations-grid">
+                          <div className="tv-int-cell">
+                            <span>SQLite WAL</span>
+                            <strong className={integrations.database.ok ? 'is-ok' : 'is-off'}>
+                              {integrations.database.ok
+                                ? `Online · ${integrations.database.journal_mode.toUpperCase()}`
+                                : 'Offline'}
+                            </strong>
+                          </div>
+                          <div className="tv-int-cell">
+                            <span>World Compiler W(q,t)</span>
+                            <strong className={integrations.world_compiler.ok ? 'is-ok' : 'is-off'}>
+                              {integrations.world_compiler.ok
+                                ? `Ready · v${integrations.world_compiler.ontology_version}`
+                                : 'Offline'}
+                            </strong>
+                          </div>
+                          <div className="tv-int-cell">
+                            <span>Server LLM Gateway</span>
+                            <strong className={integrations.llm.configured ? 'is-ok' : 'is-off'}>
+                              {integrations.llm.configured
+                                ? `${integrations.llm.active_provider}`
+                                : 'Unconfigured (using Direct API)'}
+                            </strong>
+                          </div>
+                          <div className="tv-int-cell">
+                            <span>Email Delivery</span>
+                            <strong className={integrations.email.configured ? 'is-ok' : 'is-off'}>
+                              {integrations.email.configured
+                                ? `Live (${integrations.email.provider})`
+                                : 'Unconfigured (dev queue)'}
+                            </strong>
+                          </div>
+                          <div className="tv-int-cell">
+                            <span>Neural TTS</span>
+                            <strong
+                              className={
+                                integrations.tts.configured || (byok.provider === 'openai' && Boolean(byok.apiKey))
+                                  ? 'is-ok'
+                                  : 'is-off'
+                              }
+                            >
+                              {integrations.tts.configured
+                                ? integrations.tts.providers.join(' / ')
+                                : byok.provider === 'openai' && byok.apiKey
+                                  ? 'Direct OpenAI tts-1'
+                                  : 'Browser Natural Voice'}
+                            </strong>
+                          </div>
+                          <div className="tv-int-cell">
+                            <span>WebRTC Signaling</span>
+                            <strong className={integrations.webrtc_signaling.ok ? 'is-ok' : 'is-off'}>
+                              {integrations.webrtc_signaling.ok
+                                ? `Ready (${integrations.webrtc_signaling.mode})`
+                                : 'Offline'}
+                            </strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="tv-caption">
+                          No Loka Server detected at <code>{serverUrlInput || '/api/platform'}</code>. Standalone Direct API, local SHA-256 Trust Passport, and WebSocket Nostr relays remain fully operational.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </>
@@ -1180,9 +1316,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       <div className="tv-twin-profile-meta">
                         <div className="tv-row-between">
                           <strong>{twinName}</strong>
-                          <span className={apiConnected ? 'tv-verified-pill' : 'tv-mono-pill'}>
-                            <span className={apiConnected ? 'tv-dot-live' : 'tv-dot-muted'} />
-                            <span>{apiConnected ? 'SQLite Live · E2EE Active' : 'Backend Offline'}</span>
+                          <span className={apiConnected || hasConfiguredDirectLlm(byok) ? 'tv-verified-pill' : 'tv-mono-pill'}>
+                            <span className={apiConnected || hasConfiguredDirectLlm(byok) ? 'tv-dot-live' : 'tv-dot-muted'} />
+                            <span>
+                              {apiConnected
+                                ? 'SQLite Live · E2EE Active'
+                                : hasConfiguredDirectLlm(byok)
+                                  ? 'Standalone Direct API · E2EE Active'
+                                  : 'Standalone Local · Add API Key'}
+                            </span>
                           </span>
                         </div>
                         <div className="tv-caption">
@@ -1324,7 +1466,11 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <div className="tv-card tv-limit-card">
                     <div className="tv-row-between">
                       <div>
-                        <div className="tv-eyebrow">SQLite Trust Passport Ledger</div>
+                        <div className="tv-eyebrow">
+                        {passportStorageMode === 'standalone_local'
+                          ? 'Standalone Trust Passport Ledger (Local WebCrypto SHA-256)'
+                          : 'SQLite Trust Passport Ledger'}
+                      </div>
                         <div className="tv-limit-hero">
                           <strong>${activeLimit.toLocaleString()}</strong>
                           <span className="tv-mono-pill">Tier {activeTier}</span>
@@ -1437,7 +1583,11 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                   {/* Real Form: New Verifiable Commitment -> POST /api/v1/passport/commitments */}
                   <form className="tv-card tv-commitment-form" onSubmit={(e) => void handleCreateCommitment(e)}>
-                    <div className="tv-eyebrow">New Verifiable Commitment (Persisted in SQLite)</div>
+                    <div className="tv-eyebrow">
+                      {passportStorageMode === 'standalone_local'
+                        ? 'New Verifiable Commitment (SHA-256 Chained on Device)'
+                        : 'New Verifiable Commitment (Persisted in SQLite)'}
+                    </div>
                     <div className="tv-grid-2">
                       <label className="tv-field">
                         <span>Counterparty</span>

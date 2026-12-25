@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { hasConfiguredDirectLlm } from '../api/directLlm';
 import {
   acceptCall,
   acceptInvite,
@@ -117,6 +118,7 @@ interface CallMessage {
   provider?: string;
   model?: string;
   latencyMs?: number;
+  mode?: 'backend' | 'direct_api';
 }
 
 interface DispatchInviteState {
@@ -942,8 +944,8 @@ export const TvClientApp: React.FC = () => {
       if (roomRes.ok) {
         setWorldManifestHash(roomRes.worldManifestHash);
         setWorldModelSummary(roomRes.worldModelSummary || null);
-      } else {
-        showToast('Backend offline — room not persisted to SQLite');
+      } else if (hasConfiguredDirectLlm(readByokConfig())) {
+        showToast('Standalone room ready · Direct API active');
       }
 
       // 2. If accepting an incoming live call, start real WebRTC signaling!
@@ -1050,7 +1052,16 @@ export const TvClientApp: React.FC = () => {
       const speakerRole = responder ? responder.role : '1:1 Personal AI Twin';
       const speakerBio = responder ? responder.bio : `Personal 1:1 AI Twin of ${journeyProfile?.username || 'Founder'}.`;
 
-      // 3. Call real POST /api/v1/chat/turn (NO fabricated fallback!)
+      // 3. Call smart-routed sendChatTurn (Backend when online -> Direct Browser API when standalone; ZERO fabricated fallbacks!)
+      const recentHistory = callMessages.slice(-12).map((m) => ({
+        role: m.isUser ? ('user' as const) : ('assistant' as const),
+        senderName: m.senderName,
+        content: m.text,
+      }));
+      const trainingConclusions = trainingEntries
+        .slice(0, 6)
+        .map((t) => `[${t.source === 'user' ? 'User' : t.speakerName} on ${t.topic}]: ${t.conclusion}`);
+
       setLlmThinking(true);
       try {
         const res = await sendChatTurn({
@@ -1065,6 +1076,8 @@ export const TvClientApp: React.FC = () => {
           user_name: journeyProfile?.username || 'You',
           nostr_event_id: userRec.id,
           byok: readByokConfig(),
+          history: recentHistory,
+          training_conclusions: trainingConclusions,
         });
 
         if (callSessionEpochRef.current !== epoch) return;
@@ -1074,7 +1087,7 @@ export const TvClientApp: React.FC = () => {
             code: res.code || 'LLM_NOT_CONFIGURED',
             detail:
               res.detail ||
-              'No live LLM connected — Add your API key in Models & API (OpenAI / Anthropic / Gemini / OpenRouter) or start local Ollama.',
+              'No live LLM connected — Add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / Local Ollama) to start.',
             lastUserText: text,
           });
           return;
@@ -1103,10 +1116,11 @@ export const TvClientApp: React.FC = () => {
           provider: res.provider,
           model: res.model,
           latencyMs: res.latencyMs,
+          mode: res.mode,
         };
         setCallMessages((prev) => [...prev, replyMsg]);
 
-        // Speak real LLM reply via Neural TTS (503 -> natural browser voice) if Sound On
+        // Speak real LLM reply via Neural TTS (or Direct OpenAI tts-1 -> natural browser voice) if Sound On
         void speakRealReply(speakerName, speakerKey, replyText, epoch);
       } finally {
         if (callSessionEpochRef.current === epoch) {
@@ -1117,7 +1131,7 @@ export const TvClientApp: React.FC = () => {
     [
       activeRoomId,
       callInput,
-      callMessages.length,
+      callMessages,
       callParticipants,
       journeyProfile?.accountId,
       journeyProfile?.username,
@@ -1126,6 +1140,7 @@ export const TvClientApp: React.FC = () => {
       selectedIdea,
       speakRealReply,
       stopAllActiveAudio,
+      trainingEntries,
       twinName,
     ],
   );
@@ -2500,7 +2515,8 @@ export const TvClientApp: React.FC = () => {
                             <span>{latestMessage.senderRole}</span>
                             {latestMessage.provider && latestMessage.model && (
                               <span className="tv-msg-model-tag">
-                                {latestMessage.provider} · {latestMessage.model}
+                                {latestMessage.mode === 'direct_api' ? 'Direct API' : latestMessage.provider} ·{' '}
+                                {latestMessage.model}
                                 {typeof latestMessage.latencyMs === 'number'
                                   ? ` · ${latestMessage.latencyMs}ms`
                                   : ''}
@@ -2515,7 +2531,11 @@ export const TvClientApp: React.FC = () => {
                         </>
                       ) : (
                         <p className="tv-live-caption-text is-idle">
-                          SQLite room active{worldManifestHash ? ` · W(q,t) ${worldManifestHash.slice(0, 8)} compiled` : ''}. Speak or type below to start a real LLM turn.
+                          {worldManifestHash
+                            ? `SQLite room active · W(q,t) ${worldManifestHash.slice(0, 8)} compiled. Speak or type below to start a real LLM turn.`
+                            : hasConfiguredDirectLlm(byokConfig)
+                              ? `Standalone Direct API ready (${byokConfig.provider}${byokConfig.model ? ` · ${byokConfig.model}` : ''}). Speak or type below to start live.`
+                              : 'Standalone room open — connect your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / Ollama) to chat live.'}
                         </p>
                       )}
                     </div>
@@ -2523,7 +2543,7 @@ export const TvClientApp: React.FC = () => {
                     <div className="tv-call-feed" ref={chatScrollRef}>
                       {callMessages.length === 0 ? (
                         <div className="tv-empty-box">
-                          No messages yet. Speak or type below to invoke the live LLM gateway.
+                          No messages yet. Speak or type below to invoke your live model.
                         </div>
                       ) : (
                         callMessages.map((msg) => (
@@ -2537,7 +2557,7 @@ export const TvClientApp: React.FC = () => {
                               <span className="tv-msg-time">{msg.timestamp}</span>
                               {msg.provider && msg.model && (
                                 <span className="tv-msg-model-tag">
-                                  {msg.provider} · {msg.model}
+                                  {msg.mode === 'direct_api' ? 'Direct API' : msg.provider} · {msg.model}
                                   {typeof msg.latencyMs === 'number' ? ` · ${msg.latencyMs}ms` : ''}
                                 </span>
                               )}

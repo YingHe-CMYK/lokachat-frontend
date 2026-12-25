@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  checkHealth,
   sendAuthCode,
   updateAuthTwin,
   verifyAuthCode,
@@ -8,6 +9,7 @@ import { nostrClient } from '../nostr/nostrClient';
 import {
   IconArrowRight,
   IconCheck,
+  IconKey,
   IconLock,
   IconMail,
   IconRefresh,
@@ -25,7 +27,8 @@ export interface LokaJourneyProfile {
   name: string; // 1:1 Twin name (compatible with ExperienceIdentity.tsx)
   twinId?: string;
   sessionToken?: string;
-  identityMode?: 'platform' | 'privy';
+  nostrNpub?: string;
+  identityMode?: 'platform' | 'privy' | 'standalone';
   onboardedAt?: number;
 }
 
@@ -45,7 +48,13 @@ export function readJourneyProfile(): LokaJourneyProfile | null {
         name: parsed.name.trim(),
         twinId: typeof parsed.twinId === 'string' ? parsed.twinId : undefined,
         sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
-        identityMode: parsed.identityMode === 'privy' ? 'privy' : 'platform',
+        nostrNpub: typeof parsed.nostrNpub === 'string' ? parsed.nostrNpub : undefined,
+        identityMode:
+          parsed.identityMode === 'privy'
+            ? 'privy'
+            : parsed.identityMode === 'standalone'
+              ? 'standalone'
+              : 'platform',
         onboardedAt: typeof parsed.onboardedAt === 'number' ? parsed.onboardedAt : Date.now(),
       };
     }
@@ -118,6 +127,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [backendUnreachable, setBackendUnreachable] = useState(false);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [standaloneHandle, setStandaloneHandle] = useState('');
   const [privyReady, setPrivyReady] = useState(false);
 
   // Verified session data carried into Step 2
@@ -126,6 +137,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     email: string;
     username?: string;
     sessionToken?: string;
+    nostrNpub?: string;
+    identityMode?: 'platform' | 'standalone';
   } | null>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -137,6 +150,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             email: parsed.email || '',
             username: parsed.username,
             sessionToken: parsed.sessionToken,
+            nostrNpub: parsed.nostrNpub,
+            identityMode: parsed.identityMode === 'standalone' ? 'standalone' : 'platform',
           };
         }
       }
@@ -158,6 +173,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
   useEffect(() => {
     let alive = true;
+    void checkHealth().then((h) => {
+      if (alive) {
+        setBackendOnline(h.ok);
+      }
+    });
     fetch('/api/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg: { ready?: boolean } | null) => {
@@ -170,6 +190,45 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       alive = false;
     };
   }, []);
+
+  const handleStartStandalone = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await nostrClient.ensureReady();
+      const id = nostrClient.getIdentity();
+      const rawHandle = (standaloneHandle || email).trim();
+      const isEmail = rawHandle.includes('@');
+      const username = isEmail
+        ? rawHandle.split('@')[0]
+        : rawHandle || `founder_${id.pubkeyHex.slice(0, 6)}`;
+      const acct = {
+        accountId: `local_${id.pubkeyHex.slice(0, 12)}`,
+        email: isEmail ? rawHandle.toLowerCase() : '',
+        username,
+        nostrNpub: id.npub,
+        identityMode: 'standalone' as const,
+      };
+      setVerifiedAccount(acct);
+      try {
+        window.localStorage.setItem(
+          JOURNEY_STORAGE_KEY,
+          JSON.stringify({
+            accountId: acct.accountId,
+            email: acct.email,
+            username: acct.username,
+            nostrNpub: acct.nostrNpub,
+            identityMode: 'standalone',
+          }),
+        );
+      } catch {
+        // ignore
+      }
+      setStep(2);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSendCode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -264,7 +323,25 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setBackendUnreachable(false);
     try {
       await nostrClient.ensureReady();
-      const nostrPubkey = nostrClient.getIdentity().pubkeyHex;
+      const id = nostrClient.getIdentity();
+      const nostrPubkey = id.pubkeyHex;
+
+      if (verifiedAccount.identityMode === 'standalone' || backendOnline === false) {
+        const finalProfile: LokaJourneyProfile = {
+          accountId: verifiedAccount.accountId,
+          email: verifiedAccount.email || undefined,
+          username: verifiedAccount.username,
+          name: cleanName,
+          twinId: `twin_${verifiedAccount.accountId}`,
+          nostrNpub: verifiedAccount.nostrNpub || id.npub,
+          identityMode: 'standalone',
+          onboardedAt: Date.now(),
+        };
+        writeJourneyProfile(finalProfile);
+        onComplete(finalProfile);
+        return;
+      }
+
       const res = await updateAuthTwin(cleanName, {
         sessionToken: verifiedAccount.sessionToken,
         accountId: verifiedAccount.accountId,
@@ -272,7 +349,23 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
         nostrPubkey,
       });
       if (!res.ok) {
-        setBackendUnreachable(!res.fromBackend);
+        if (!res.fromBackend) {
+          // Backend went offline mid-step -> save cleanly as local Nostr standalone profile
+          const fallbackProfile: LokaJourneyProfile = {
+            accountId: verifiedAccount.accountId,
+            email: verifiedAccount.email || undefined,
+            username: verifiedAccount.username,
+            name: cleanName,
+            twinId: `twin_${verifiedAccount.accountId}`,
+            nostrNpub: id.npub,
+            identityMode: 'standalone',
+            onboardedAt: Date.now(),
+          };
+          writeJourneyProfile(fallbackProfile);
+          onComplete(fallbackProfile);
+          return;
+        }
+        setBackendUnreachable(false);
         setError(res.error || 'Could not persist Twin name to backend.');
         return;
       }
@@ -284,6 +377,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
         name: res.twinName || cleanName,
         twinId: res.twinId,
         sessionToken: verifiedAccount.sessionToken,
+        nostrNpub: id.npub,
         identityMode: 'platform',
         onboardedAt: Date.now(),
       };
@@ -316,57 +410,108 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           </div>
         </div>
 
-        {/* ==================== STEP 01: SIGN IN / REGISTER ==================== */}
+        {/* ==================== STEP 01: STANDALONE OR SERVER SIGN IN ==================== */}
         {step === 1 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
-              <div className="tv-eyebrow">Step 01 · Sign In / Register</div>
+              <div className="tv-eyebrow">
+                {backendOnline === false
+                  ? 'Step 01 · Standalone Mode (Local Nostr Identity)'
+                  : 'Step 01 · Sign In or Start Standalone'}
+              </div>
               <h1>Claim your encrypted workspace.</h1>
               <p>
-                Sign in with your email to create a SQLite-backed session and initialize your 1:1 AI Twin.
+                {backendOnline === false
+                  ? 'Run 100% standalone with a local WebCrypto Nostr identity + your own LLM API key. No backend server required.'
+                  : 'Sign in with email for SQLite server sync, or launch immediately in standalone mode with your own API key.'}
               </p>
             </div>
 
-            {!codeSent ? (
-              <form className="tv-stack" onSubmit={(e) => void handleSendCode(e)}>
+            {backendOnline === false ? (
+              <div className="tv-stack">
                 <label className="tv-field">
-                  <span>Email address</span>
+                  <span>Display name or email (optional)</span>
                   <input
-                    type="email"
+                    type="text"
                     className="tv-input"
-                    required
                     autoFocus
-                    autoComplete="email"
-                    placeholder="you@domain.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="e.g. Alex or you@domain.com"
+                    value={standaloneHandle}
+                    onChange={(e) => setStandaloneHandle(e.target.value)}
                   />
                 </label>
 
-                {error && (
-                  <div className="tv-onboard-error" role="alert">
-                    <div className="tv-row-between">
-                      <span>{error}</span>
-                      {backendUnreachable && (
-                        <button
-                          type="button"
-                          className="tv-btn-ghost tv-btn-xs"
-                          onClick={() => void handleSendCode()}
-                        >
-                          <IconRefresh size={11} />
-                          <span>Retry</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                  <IconMail size={14} />
-                  <span>{busy ? 'Sending code…' : 'Send Code'}</span>
+                <button
+                  type="button"
+                  className="tv-btn-primary tv-btn-lg tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={14} />
+                  <span>{busy ? 'Generating Nostr Identity…' : 'Start Standalone (Local Nostr Identity)'}</span>
                   <IconArrowRight size={14} />
                 </button>
-              </form>
+
+                <div className="tv-onboard-dev-notice">
+                  Local Nostr Identity · Standalone — keys stay on your device; connect any LLM API key inside <strong>Models &amp; API</strong>.
+                </div>
+              </div>
+            ) : !codeSent ? (
+              <div className="tv-stack">
+                <form className="tv-stack" onSubmit={(e) => void handleSendCode(e)}>
+                  <label className="tv-field">
+                    <span>Email address (Loka Server sync)</span>
+                    <input
+                      type="email"
+                      className="tv-input"
+                      required
+                      autoFocus
+                      autoComplete="email"
+                      placeholder="you@domain.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
+
+                  {error && (
+                    <div className="tv-onboard-error" role="alert">
+                      <div className="tv-row-between">
+                        <span>{error}</span>
+                        {backendUnreachable && (
+                          <button
+                            type="button"
+                            className="tv-btn-ghost tv-btn-xs"
+                            onClick={() => void handleSendCode()}
+                          >
+                            <IconRefresh size={11} />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
+                    <IconMail size={14} />
+                    <span>{busy ? 'Sending code…' : 'Send Code'}</span>
+                    <IconArrowRight size={14} />
+                  </button>
+                </form>
+
+                <div className="tv-onboard-divider">
+                  <span>or run without server</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="tv-btn-ghost tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={13} />
+                  <span>Start Standalone (Local Nostr Identity)</span>
+                </button>
+              </div>
             ) : (
               <form className="tv-stack" onSubmit={(e) => void handleVerify(e)}>
                 <div className="tv-onboard-email-pill">
@@ -447,7 +592,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <div className="tv-onboard-foot">
               <span className="tv-onboard-trust">
                 <IconLock size={12} />
-                <span>HMAC-SHA256 OTP · SQLite Bearer Session</span>
+                <span>
+                  {backendOnline === false
+                    ? 'Local WebCrypto Nostr Identity · Direct API Ready'
+                    : 'HMAC-SHA256 OTP · Local Nostr E2EE'}
+                </span>
               </span>
               {privyReady && (
                 <a className="tv-link-subtle" href="/?identity">
@@ -486,7 +635,9 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   </span>
                 </div>
                 <div className="tv-twin-plate-sub">
-                  Owned by {verifiedAccount?.email || email} · Persisted to SQLite
+                  {verifiedAccount?.identityMode === 'standalone'
+                    ? `Local Nostr Identity · Standalone (${verifiedAccount.nostrNpub?.slice(0, 14) || verifiedAccount.accountId}…)`
+                    : `Owned by ${verifiedAccount?.email || email} · Persisted to SQLite`}
                 </div>
               </div>
             </div>

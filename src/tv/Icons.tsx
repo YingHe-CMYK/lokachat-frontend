@@ -344,3 +344,12 @@ export const IconLogOut: React.FC<IconProps> = ({ size = 14, className }) => (
     <line x1="21" y1="12" x2="9" y2="12" />
   </svg>
 );
+
+export const IconKey: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="7.5" cy="15.5" r="4.5" />
+    <path d="M21 2l-9.6 9.6" />
+    <path d="M15.5 7.5l3 3" />
+    <path d="M18.5 4.5l2.5 2.5" />
+  </svg>
+);
