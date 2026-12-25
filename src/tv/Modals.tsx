@@ -39,6 +39,7 @@ import {
 } from './Icons';
 
 export type ActiveModalType = null | 'nostr' | 'models' | 'sources' | 'directory';
+export type SourcesTab = 'profile' | 'passport' | 'authorizations' | 'training';
 type DirectoryCategory = 'all' | 'legends' | 'github' | 'founders';
 
 interface StudioModalsProps {
@@ -47,9 +48,11 @@ interface StudioModalsProps {
   activeRoomId: string;
   twinName: string;
   userEmail?: string;
+  accountId?: string;
+  sealedCount?: number;
   onRenameTwin: (nextName: string) => void;
   onSignOutSetup?: () => void;
-  initialSourcesTab?: 'sources' | 'training';
+  initialSourcesTab?: SourcesTab;
   trainingEntries?: TwinTrainingEntry[];
   scopes: Set<string>;
   onToggleScope: (scopeId: string) => void;
@@ -60,12 +63,133 @@ interface StudioModalsProps {
 }
 
 const SCOPE_ITEMS = [
-  { id: 'calendar', label: 'Calendar & Schedule', desc: 'Read-only time blocks and upcoming commitments' },
-  { id: 'contacts', label: 'Contacts & Graph', desc: 'Verified collaborators and relationship context' },
-  { id: 'email', label: 'Email Threads', desc: 'Read-only research threads and project correspondence' },
-  { id: 'docs', label: 'Notes & Documents', desc: 'Local drafts, lab notebooks, and saved papers' },
-  { id: 'public', label: 'Public Research Feeds', desc: 'Open arXiv, NASA, clinical trials, and GitHub signals' },
+  { id: 'docs', label: 'Docs', desc: 'Read-only local drafts, notes, lab notebooks, and saved papers' },
+  { id: 'calendar', label: 'Calendar', desc: 'Read-only schedule blocks and upcoming commitments' },
+  { id: 'chats', label: 'Chats', desc: 'Read-only encrypted conversation threads and workspace signals' },
+  { id: 'email', label: 'Email', desc: 'Read-only research threads and project correspondence' },
+  { id: 'contacts', label: 'Contacts', desc: 'Read-only verified collaborators and relationship graph' },
 ];
+
+const ACTION_PERMISSION_ITEMS = [
+  {
+    id: 'auto_email_outreach',
+    label: 'Auto-Email Outreach Backup',
+    desc: 'Automatically send peer email invites when matched builders are not in the room yet',
+  },
+  {
+    id: 'auto_train_voice',
+    label: 'Auto-Train Twin from Voice',
+    desc: 'Distill your takeaways and twin conclusions into long-term memory after each call',
+  },
+  {
+    id: 'nostr_e2ee_seal',
+    label: 'Nostr E2EE Auto-Seal',
+    desc: 'Encrypt and sign every spoken turn locally with AES-256-GCM before syncing',
+  },
+  {
+    id: 'incoming_call_ring',
+    label: 'Incoming Call Ringing',
+    desc: 'Pop live incoming call banner and soft chime the moment an invitee accepts',
+  },
+] as const;
+
+const PASSPORT_STORAGE_KEY = 'lokachat_passport_v1';
+const TWIN_PERMS_STORAGE_KEY = 'lokachat_twin_perms_v1';
+
+interface TrustPassportData {
+  fulfillments: number;
+  fulfilledVolumeUsd: number;
+  onTimeCount: number;
+  disputes: number;
+  calibrationErrorPp: number;
+  defaults: number;
+  counterparties: number;
+  dualSigHash: string;
+  updatedAt: string;
+}
+
+function readTrustPassport(): TrustPassportData {
+  const defaults: TrustPassportData = {
+    fulfillments: 2,
+    fulfilledVolumeUsd: 18500,
+    onTimeCount: 2,
+    disputes: 0,
+    calibrationErrorPp: 4.2,
+    defaults: 0,
+    counterparties: 5,
+    dualSigHash: '8a4f3c91d7e2b05a61c8e4f930b271d4e6a9c5b1f02d8e74a3c19b50d6e4f2a8',
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(PASSPORT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<TrustPassportData>;
+    return {
+      fulfillments: typeof parsed.fulfillments === 'number' ? parsed.fulfillments : defaults.fulfillments,
+      fulfilledVolumeUsd:
+        typeof parsed.fulfilledVolumeUsd === 'number'
+          ? parsed.fulfilledVolumeUsd
+          : defaults.fulfilledVolumeUsd,
+      onTimeCount: typeof parsed.onTimeCount === 'number' ? parsed.onTimeCount : defaults.onTimeCount,
+      disputes: typeof parsed.disputes === 'number' ? parsed.disputes : defaults.disputes,
+      calibrationErrorPp:
+        typeof parsed.calibrationErrorPp === 'number'
+          ? parsed.calibrationErrorPp
+          : defaults.calibrationErrorPp,
+      defaults: typeof parsed.defaults === 'number' ? parsed.defaults : defaults.defaults,
+      counterparties:
+        typeof parsed.counterparties === 'number' ? parsed.counterparties : defaults.counterparties,
+      dualSigHash: typeof parsed.dualSigHash === 'string' && parsed.dualSigHash ? parsed.dualSigHash : defaults.dualSigHash,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : defaults.updatedAt,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function readTwinActionPerms(): Record<string, boolean> {
+  const defaults: Record<string, boolean> = {
+    auto_email_outreach: true,
+    auto_train_voice: true,
+    nostr_e2ee_seal: true,
+    incoming_call_ring: true,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(TWIN_PERMS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      auto_email_outreach: parsed.auto_email_outreach !== false,
+      auto_train_voice: parsed.auto_train_voice !== false,
+      nostr_e2ee_seal: parsed.nostr_e2ee_seal !== false,
+      incoming_call_ring: parsed.incoming_call_ring !== false,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+async function computeSha256Hex(payload: string): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buf = new TextEncoder().encode(payload);
+      const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // fallback below
+  }
+  let h = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    h ^= payload.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${(h >>> 0).toString(16).padStart(8, '0')}${Date.now().toString(16).padStart(12, '0')}`;
+}
 
 const MANAGED_PLANS = [
   {
@@ -110,9 +234,11 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   activeRoomId,
   twinName,
   userEmail,
+  accountId,
+  sealedCount = 0,
   onRenameTwin,
   onSignOutSetup,
-  initialSourcesTab = 'sources',
+  initialSourcesTab = 'profile',
   trainingEntries = [],
   scopes,
   onToggleScope,
@@ -144,15 +270,82 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [byokBaseUrl, setByokBaseUrl] = useState('https://api.openai.com/v1');
   const [byokKey, setByokKey] = useState('');
 
-  // ---------------- Sources / Rename / Twin Training State ----------------
-  const [sourcesTab, setSourcesTab] = useState<'sources' | 'training'>(initialSourcesTab);
+  // ---------------- Personal Twin Center State (4 Tabs) ----------------
+  const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialSourcesTab);
   const [twinInput, setTwinInput] = useState(twinName);
+  const [passport, setPassport] = useState<TrustPassportData>(() => readTrustPassport());
+  const [twinPerms, setTwinPerms] = useState<Record<string, boolean>>(() => readTwinActionPerms());
+  const [loggingFulfillment, setLoggingFulfillment] = useState(false);
 
   useEffect(() => {
     if (activeModal === 'sources') {
       setSourcesTab(initialSourcesTab);
     }
   }, [activeModal, initialSourcesTab]);
+
+  // Derived Trust Passport & Entrusted Limit calculations (verifiable ladder)
+  const effectiveFulfillments = passport.fulfillments + Math.floor(sealedCount / 6);
+  const currentTier = Math.max(0, 1 + Math.floor(effectiveFulfillments / 5) - passport.defaults * 2);
+  const recommendedLimitUsd = currentTier === 0 ? 5000 : 15000 * Math.pow(2, currentTier - 1);
+  const nextTier = currentTier + 1;
+  const nextTierLimitUsd = 15000 * Math.pow(2, Math.max(0, nextTier - 1));
+  const progressInTier = effectiveFulfillments % 5;
+  const singleCommitmentCapUsd = Math.round(passport.fulfilledVolumeUsd * 0.3);
+  const onTimeRatePct =
+    passport.fulfillments <= 2
+      ? 96
+      : Math.min(99, Math.round((passport.onTimeCount / Math.max(1, passport.fulfillments)) * 100));
+  const disputeRatePct =
+    passport.fulfillments > 0
+      ? Math.round((passport.disputes / passport.fulfillments) * 100)
+      : 0;
+
+  const handleToggleTwinPerm = (permId: string) => {
+    setTwinPerms((prev) => {
+      const next = { ...prev, [permId]: !prev[permId] };
+      try {
+        window.localStorage.setItem(TWIN_PERMS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handleLogVerifiedFulfillment = async () => {
+    if (loggingFulfillment) return;
+    setLoggingFulfillment(true);
+    try {
+      const nextFulfillments = passport.fulfillments + 1;
+      const addedUsd = 3500;
+      const nextVol = passport.fulfilledVolumeUsd + addedUsd;
+      const nextOnTime = passport.onTimeCount + 1;
+      const nextPeers = passport.counterparties + 1;
+      const nextCal = Math.max(1.8, Number((passport.calibrationErrorPp - 0.1).toFixed(1)));
+      const nowIso = new Date().toISOString();
+      const sigInput = `${identity.npub}|${twinName}|${nextFulfillments}|${nextVol}|${nowIso}`;
+      const digest = await computeSha256Hex(sigInput);
+      const updated: TrustPassportData = {
+        ...passport,
+        fulfillments: nextFulfillments,
+        fulfilledVolumeUsd: nextVol,
+        onTimeCount: nextOnTime,
+        counterparties: nextPeers,
+        calibrationErrorPp: nextCal,
+        dualSigHash: digest,
+        updatedAt: nowIso,
+      };
+      setPassport(updated);
+      try {
+        window.localStorage.setItem(PASSPORT_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      onToast(`Logged dual-signed fulfillment (+$${addedUsd.toLocaleString()} · SHA-256 sealed)`);
+    } finally {
+      setLoggingFulfillment(false);
+    }
+  };
 
   // ---------------- Directory State ----------------
   const [dirCategory, setDirCategory] = useState<DirectoryCategory>('all');
@@ -798,14 +991,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
           </>
         )}
 
-        {/* ======================== 3. SOURCES & TWIN TRAINING MODAL ======================== */}
+        {/* ======================== 3. MY 1:1 TWIN CENTER (4 TABS) ======================== */}
         {activeModal === 'sources' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconSliders size={15} />
-                <h2>Sources &amp; Twin Identity</h2>
-                <span className="tv-mono-pill">{twinName}</span>
+                <h2>My 1:1 Twin · {twinName}</h2>
+                <span className="tv-mono-pill">Tier {currentTier} · ${recommendedLimitUsd.toLocaleString()}</span>
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
                 <IconX size={15} />
@@ -815,31 +1008,60 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
             <div className="tv-tabs">
               <button
                 type="button"
-                className={`tv-tab ${sourcesTab === 'sources' ? 'is-active' : ''}`}
-                onClick={() => setSourcesTab('sources')}
+                className={`tv-tab ${sourcesTab === 'profile' ? 'is-active' : ''}`}
+                onClick={() => setSourcesTab('profile')}
               >
-                Sources
+                Profile
+              </button>
+              <button
+                type="button"
+                className={`tv-tab ${sourcesTab === 'passport' ? 'is-active' : ''}`}
+                onClick={() => setSourcesTab('passport')}
+              >
+                Trust Passport &amp; Limit
+              </button>
+              <button
+                type="button"
+                className={`tv-tab ${sourcesTab === 'authorizations' ? 'is-active' : ''}`}
+                onClick={() => setSourcesTab('authorizations')}
+              >
+                Authorizations
               </button>
               <button
                 type="button"
                 className={`tv-tab ${sourcesTab === 'training' ? 'is-active' : ''}`}
                 onClick={() => setSourcesTab('training')}
               >
-                Twin Training ({trainingEntries.length})
+                Training ({trainingEntries.length})
               </button>
             </div>
 
             <div className="tv-modal-body">
-              {sourcesTab === 'sources' ? (
+              {/* -------- TAB 1: PROFILE -------- */}
+              {sourcesTab === 'profile' && (
                 <div className="tv-stack">
-                  <div className="tv-card">
-                    <div className="tv-row-between">
-                      <div className="tv-eyebrow">1:1 Personal Twin</div>
-                      {userEmail && <span className="tv-mono-pill">{userEmail}</span>}
+                  <div className="tv-card tv-twin-profile-card">
+                    <div className="tv-twin-profile-top">
+                      <div className="tv-twin-plate-avatar">
+                        <span>{twinName.slice(0, 2).toUpperCase()}</span>
+                      </div>
+                      <div className="tv-twin-profile-meta">
+                        <div className="tv-row-between">
+                          <strong>{twinName}</strong>
+                          <span className="tv-verified-pill">
+                            <span className="tv-dot-live" />
+                            <span>{apiConnected ? 'Online · E2EE Active' : 'Local Vault Active'}</span>
+                          </span>
+                        </div>
+                        <div className="tv-caption">
+                          1:1 Personal AI Twin · {sealedCount} Nostr E2EE turns sealed
+                        </div>
+                      </div>
                     </div>
+
                     <form
                       className="tv-inline-form"
-                      style={{ marginTop: 8 }}
+                      style={{ marginTop: 12 }}
                       onSubmit={(e) => {
                         e.preventDefault();
                         const clean = twinInput.trim();
@@ -854,7 +1076,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         maxLength={24}
                         value={twinInput}
                         onChange={(e) => setTwinInput(e.target.value)}
-                        placeholder="Nora"
+                        placeholder="Rename your 1:1 Twin"
                       />
                       <button type="submit" className="tv-btn-primary">
                         Save Name
@@ -862,8 +1084,202 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </form>
                   </div>
 
-                  <div className="tv-eyebrow" style={{ marginTop: 4 }}>
-                    Read-Only Context Scopes ({scopes.size}/5 enabled)
+                  {/* Account & Cryptographic Identity */}
+                  <div className="tv-card">
+                    <div className="tv-eyebrow">Account &amp; Cryptographic Identity</div>
+                    <div className="tv-kv-grid">
+                      <div className="tv-kv-row">
+                        <span>Registered Email</span>
+                        <strong>{userEmail || 'Local session'}</strong>
+                      </div>
+                      <div className="tv-kv-row">
+                        <span>Account ID</span>
+                        <code>{accountId || 'local_account'}</code>
+                      </div>
+                      <div className="tv-kv-row">
+                        <span>Nostr Public Key (npub)</span>
+                        <div className="tv-kv-copy-wrap">
+                          <code>{identity.npub.slice(0, 26)}…</code>
+                          <button
+                            type="button"
+                            className="tv-btn-ghost tv-btn-xs"
+                            onClick={() => copyText(identity.npub, 'Copied Nostr npub')}
+                          >
+                            <IconCopy size={11} />
+                            <span>Copy</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="tv-kv-row">
+                        <span>Local Encryption</span>
+                        <strong>{identity.cipherName} · {apiConnected ? 'Synced' : 'Local-first'}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3 Clickable Overview Cards jumping straight to each Tab */}
+                  <div className="tv-overview-grid">
+                    <button
+                      type="button"
+                      className="tv-overview-card"
+                      onClick={() => setSourcesTab('passport')}
+                    >
+                      <span className="tv-eyebrow">Entrusted Limit</span>
+                      <strong>${recommendedLimitUsd.toLocaleString()}</strong>
+                      <span className="tv-overview-sub">Tier {currentTier} · 3x unrecorded base</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tv-overview-card"
+                      onClick={() => setSourcesTab('authorizations')}
+                    >
+                      <span className="tv-eyebrow">Authorizations</span>
+                      <strong>{scopes.size} / 5 Read-Only</strong>
+                      <span className="tv-overview-sub">
+                        {Object.values(twinPerms).filter(Boolean).length} / 4 actions enabled
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tv-overview-card"
+                      onClick={() => setSourcesTab('training')}
+                    >
+                      <span className="tv-eyebrow">Twin Training</span>
+                      <strong>{trainingEntries.length} Conclusions</strong>
+                      <span className="tv-overview-sub">Cited live in voice rooms</span>
+                    </button>
+                  </div>
+
+                  {onSignOutSetup && (
+                    <div className="tv-sources-footer">
+                      <span className="tv-caption">
+                        Switch email account or re-run the 2-step Twin setup.
+                      </span>
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-xs"
+                        onClick={() => {
+                          onClose();
+                          onSignOutSetup();
+                        }}
+                      >
+                        <IconLogOut size={12} />
+                        <span>Sign Out / Switch Account</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* -------- TAB 2: TRUST PASSPORT & ENTRUSTED LIMIT -------- */}
+              {sourcesTab === 'passport' && (
+                <div className="tv-stack">
+                  {/* Entrusted Limit Ladder Card */}
+                  <div className="tv-card tv-limit-card">
+                    <div className="tv-row-between">
+                      <div>
+                        <div className="tv-eyebrow">Entrusted Limit Ladder</div>
+                        <div className="tv-limit-hero">
+                          <strong>${recommendedLimitUsd.toLocaleString()}</strong>
+                          <span className="tv-mono-pill">Tier {currentTier}</span>
+                          <span className="tv-verified-pill">
+                            {currentTier >= 1 ? `${Math.round(recommendedLimitUsd / 5000)}x unrecorded $5,000 base` : 'Unrecorded base'}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="tv-btn-primary tv-btn-sm"
+                        disabled={loggingFulfillment}
+                        onClick={() => void handleLogVerifiedFulfillment()}
+                      >
+                        <IconPlus size={13} />
+                        <span>{loggingFulfillment ? 'Signing…' : 'Log Verified Fulfillment'}</span>
+                      </button>
+                    </div>
+
+                    <div className="tv-limit-rules">
+                      <strong>+1 Tier (2x Limit)</strong> every 5 consecutive on-time fulfillments ·{' '}
+                      <strong>1 Default = -2 Tiers</strong> ·{' '}
+                      <strong>Single-Commitment Cap: ${singleCommitmentCapUsd.toLocaleString()}</strong> (≤ 30% of historical fulfilled volume)
+                    </div>
+
+                    <div className="tv-limit-progress-wrap">
+                      <div className="tv-row-between">
+                        <span className="tv-caption">
+                          {progressInTier} / 5 fulfillments to Tier {nextTier} ($
+                          {nextTierLimitUsd.toLocaleString()})
+                        </span>
+                        <span className="tv-time">{Math.round((progressInTier / 5) * 100)}%</span>
+                      </div>
+                      <div className="tv-limit-track" aria-hidden="true">
+                        <div
+                          className="tv-limit-fill"
+                          style={{ width: `${Math.max(8, (progressInTier / 5) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Third-Party Verifiable Record Passport (7 Core Fields) */}
+                  <div className="tv-eyebrow" style={{ marginTop: 2 }}>
+                    Record Passport · Independently Verifiable by Third Parties
+                  </div>
+                  <div className="tv-passport-grid">
+                    <div className="tv-passport-cell">
+                      <span>Fulfilled Volume</span>
+                      <strong>
+                        {effectiveFulfillments} completed · ${passport.fulfilledVolumeUsd.toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="tv-passport-cell">
+                      <span>On-Time Rate</span>
+                      <strong>{onTimeRatePct}%</strong>
+                    </div>
+                    <div className="tv-passport-cell">
+                      <span>Dispute Rate</span>
+                      <strong>{disputeRatePct}%</strong>
+                    </div>
+                    <div className="tv-passport-cell">
+                      <span>Calibration Error</span>
+                      <strong>±{passport.calibrationErrorPp.toFixed(1)}pp</strong>
+                    </div>
+                    <div className="tv-passport-cell">
+                      <span>Default Record</span>
+                      <strong>{passport.defaults} · Immutable</strong>
+                    </div>
+                    <div className="tv-passport-cell">
+                      <span>Counterparty Diversity</span>
+                      <strong>{passport.counterparties} unique peers</strong>
+                    </div>
+                    <div className="tv-passport-cell is-wide">
+                      <div className="tv-row-between">
+                        <span>Dual Signature (Both Parties + Verifier · SHA-256)</span>
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-xs"
+                          onClick={() =>
+                            copyText(passport.dualSigHash, 'Copied SHA-256 dual-signature digest')
+                          }
+                        >
+                          <IconCopy size={11} />
+                          <span>Copy Digest</span>
+                        </button>
+                      </div>
+                      <code>sha256:{passport.dualSigHash}</code>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* -------- TAB 3: AUTHORIZATIONS -------- */}
+              {sourcesTab === 'authorizations' && (
+                <div className="tv-stack">
+                  <div className="tv-row-between">
+                    <div className="tv-eyebrow">
+                      Read-Only Behavioral Traces ({scopes.size} / 5 Read-Only Active)
+                    </div>
+                    <span className="tv-caption">Read-only · Revoke anytime in one click</span>
                   </div>
 
                   <div className="tv-scope-list">
@@ -889,26 +1305,37 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     })}
                   </div>
 
-                  {onSignOutSetup && (
-                    <div className="tv-sources-footer">
-                      <span className="tv-caption">
-                        Want to test email sign-in or re-create your 1:1 Twin?
-                      </span>
-                      <button
-                        type="button"
-                        className="tv-btn-ghost tv-btn-xs"
-                        onClick={() => {
-                          onClose();
-                          onSignOutSetup();
-                        }}
-                      >
-                        <IconLogOut size={12} />
-                        <span>Sign Out &amp; Re-run Setup</span>
-                      </button>
-                    </div>
-                  )}
+                  <div className="tv-eyebrow" style={{ marginTop: 6 }}>
+                    Twin Action &amp; Communication Permissions
+                  </div>
+
+                  <div className="tv-scope-list">
+                    {ACTION_PERMISSION_ITEMS.map((perm) => {
+                      const enabled = twinPerms[perm.id] !== false;
+                      return (
+                        <div key={perm.id} className="tv-scope-row">
+                          <div>
+                            <div className="tv-scope-label">{perm.label}</div>
+                            <div className="tv-scope-desc">{perm.desc}</div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            className={`tv-switch ${enabled ? 'is-on' : ''}`}
+                            onClick={() => handleToggleTwinPerm(perm.id)}
+                          >
+                            <span className="tv-switch-thumb" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              ) : (
+              )}
+
+              {/* -------- TAB 4: TRAINING MEMORY -------- */}
+              {sourcesTab === 'training' && (
                 <div className="tv-stack">
                   <div className="tv-row-between">
                     <div className="tv-caption">

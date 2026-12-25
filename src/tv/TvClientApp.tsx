@@ -45,7 +45,7 @@ import {
   type LokaJourneyProfile,
 } from './OnboardingGate';
 import { IncomingCallModal } from './IncomingCallModal';
-import { StudioModals, type ActiveModalType } from './Modals';
+import { StudioModals, type ActiveModalType, type SourcesTab } from './Modals';
 import { ParticleOrb } from './ParticleOrb';
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
 import {
@@ -329,10 +329,22 @@ export const TvClientApp: React.FC = () => {
   const [corpusCount, setCorpusCount] = useState(2181);
   const [sealedCount, setSealedCount] = useState(() => nostrClient.getStats().totalEvents);
 
-  // Context scopes
-  const [scopes, setScopes] = useState<Set<string>>(
-    () => new Set(['calendar', 'contacts', 'email', 'docs', 'public']),
-  );
+  // Context scopes (5 Read-Only Behavioral Traces persisted locally)
+  const [scopes, setScopes] = useState<Set<string>>(() => {
+    const defaults = ['docs', 'calendar', 'chats', 'email', 'contacts'];
+    try {
+      const raw = window.localStorage.getItem('lokachat_scopes_v1');
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          return new Set(arr.map((s) => (s === 'public' ? 'chats' : String(s))));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return new Set(defaults);
+  });
 
   // Twin Training conclusions (synced with backend + localStorage)
   const [trainingEntries, setTrainingEntries] = useState<TwinTrainingEntry[]>(() => readLocalTraining());
@@ -378,9 +390,14 @@ export const TvClientApp: React.FC = () => {
 
   // Modals & Toast
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
-  const [sourcesModalTab, setSourcesModalTab] = useState<'sources' | 'training'>('sources');
+  const [sourcesModalTab, setSourcesModalTab] = useState<SourcesTab>('profile');
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const openTwinCenter = useCallback((tab: SourcesTab = 'profile') => {
+    setSourcesModalTab(tab);
+    setActiveModal('sources');
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -565,12 +582,26 @@ export const TvClientApp: React.FC = () => {
     return [primaryLegendForIdea, ...realTwo];
   }, [matchedBuilders, primaryLegendForIdea, selectedIdea]);
 
-  // Distribute ideas across 5 danmaku tracks (zero cross-track duplication)
+  // Distribute all 15 breakthroughs across 8 high-density staggered danmaku tracks
   const tracks = useMemo(() => {
-    const buckets: IdeaItem[][] = [[], [], [], [], []];
-    visibleIdeas.forEach((idea, idx) => {
-      buckets[idx % 5].push(idea);
-    });
+    const TRACK_COUNT = 8;
+    const total = visibleIdeas.length;
+    if (total === 0) return Array.from({ length: TRACK_COUNT }, () => [] as IdeaItem[]);
+    const buckets: IdeaItem[][] = [];
+    for (let t = 0; t < TRACK_COUNT; t++) {
+      const lane: IdeaItem[] = [];
+      const start = (t * 2) % total;
+      const stride = t % 2 === 0 ? 3 : 4;
+      const seen = new Set<string>();
+      for (let k = 0; k < 5; k++) {
+        const idea = visibleIdeas[(start + k * stride) % total];
+        if (idea && !seen.has(idea.id)) {
+          seen.add(idea.id);
+          lane.push(idea);
+        }
+      }
+      buckets.push(lane);
+    }
     return buckets;
   }, [visibleIdeas]);
 
@@ -692,6 +723,11 @@ export const TvClientApp: React.FC = () => {
       const next = new Set(prev);
       if (next.has(scopeId)) next.delete(scopeId);
       else next.add(scopeId);
+      try {
+        window.localStorage.setItem('lokachat_scopes_v1', JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore
+      }
       return next;
     });
   };
@@ -1742,6 +1778,16 @@ export const TvClientApp: React.FC = () => {
               <span className={apiConnected ? 'tv-dot-live' : 'tv-dot-muted'} />
               <span>{apiConnected ? 'Live' : 'Offline'}</span>
             </span>
+
+            <button
+              type="button"
+              className="tv-twin-top-chip"
+              onClick={() => openTwinCenter('profile')}
+              title="View My Twin · Trust Passport & Permissions"
+            >
+              <span className="tv-twin-mini-badge">{twinName.slice(0, 2).toUpperCase()}</span>
+              <span className="tv-twin-chip-name">{twinName}</span>
+            </button>
           </div>
 
           {/* 5 Pure Ceramic Circular Icon Buttons (Unified 15.5px optical geometry) */}
@@ -1786,13 +1832,10 @@ export const TvClientApp: React.FC = () => {
             <button
               type="button"
               className="tv-icon-circle"
-              onClick={() => {
-                setSourcesModalTab('sources');
-                setActiveModal('sources');
-              }}
-              title="Sources & Personal Twin"
-              aria-label="Sources & Personal Twin"
-              data-tip="Sources & Twin"
+              onClick={() => openTwinCenter('profile')}
+              title="View My Twin · Trust Passport & Permissions"
+              aria-label="My 1:1 Twin Center"
+              data-tip="My Twin"
             >
               <IconSettings size={15.5} />
               {trainingEntries.length > 0 && (
@@ -1829,8 +1872,15 @@ export const TvClientApp: React.FC = () => {
               <div className="tv-stage tv-stage-broadcast">
                 <div className="tv-stage-header">
                   <div className="tv-stage-kicker">
-                    <span className="tv-dot-live" />
-                    <span>{twinName} Broadcast</span>
+                    <button
+                      type="button"
+                      className="tv-twin-inline-trigger"
+                      onClick={() => openTwinCenter('profile')}
+                      title="View My Twin · Trust Passport & Permissions"
+                    >
+                      <span className="tv-dot-live" />
+                      <span>{twinName} Broadcast</span>
+                    </button>
                     <span className="tv-sep">·</span>
                     <span>{visibleIdeas.length} breakthroughs</span>
                   </div>
@@ -1879,12 +1929,13 @@ export const TvClientApp: React.FC = () => {
                   </div>
                 )}
 
-                {/* 5-Track Porcelain Danmaku River */}
+                {/* 8-Track High-Density Porcelain Danmaku River */}
                 <div className={`tv-river ${paused || dragState.active ? 'is-all-paused' : ''}`}>
                   {tracks.map((laneIdeas, trackIdx) => {
                     const loopItems = laneIdeas.length > 0 ? [...laneIdeas, ...laneIdeas] : [];
                     const laneFrozen = hoveredTrack === trackIdx || paused || dragState.active;
-                    const durationSec = 42 + trackIdx * 6;
+                    const durations = [44, 52, 47, 56, 45, 54, 49, 58];
+                    const durationSec = durations[trackIdx % durations.length];
                     return (
                       <div
                         key={trackIdx}
@@ -1898,7 +1949,7 @@ export const TvClientApp: React.FC = () => {
                           className="tv-lane-track"
                           style={{
                             animationDuration: `${durationSec}s`,
-                            animationDelay: `${-trackIdx * 7}s`,
+                            animationDelay: `${-(trackIdx * 5.5 + (trackIdx % 2) * 3)}s`,
                           }}
                         >
                           {loopItems.map((idea, copyIdx) => {
@@ -1934,9 +1985,9 @@ export const TvClientApp: React.FC = () => {
                   })}
                 </div>
 
-                {/* Minimalist Acoustic Anchor Console */}
+                {/* Minimalist Acoustic Anchor Console / Podium */}
                 {airingIdea && (
-                  <div className="tv-anchor-bar">
+                  <div className="tv-anchor-bar tv-podium">
                     <div className="tv-anchor-wave" aria-hidden="true">
                       <span className={!paused ? 'is-live' : ''} />
                       <span className={!paused ? 'is-live' : ''} />
@@ -1945,7 +1996,17 @@ export const TvClientApp: React.FC = () => {
                     </div>
                     <div className="tv-anchor-copy" onClick={() => openFocus(airingIdea)}>
                       <div className="tv-anchor-label">
-                        <span>{twinName}</span>
+                        <button
+                          type="button"
+                          className="tv-twin-inline-badge"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openTwinCenter('profile');
+                          }}
+                          title="View My Twin · Trust Passport & Permissions"
+                        >
+                          {twinName}
+                        </button>
                         <span className="tv-sep">·</span>
                         <span>{airingIdea.title}</span>
                       </div>
@@ -2290,10 +2351,13 @@ export const TvClientApp: React.FC = () => {
                     />
                     <div className="tv-gravity-orbit tv-gravity-orbit-mid" aria-hidden="true" />
 
-                    {/* Left Orbit Guest / 1:1 AI Twin */}
+                    {/* Left Orbit Guest / 1:1 AI Twin (Clickable -> My Twin Center) */}
                     <div className="tv-orbit-side tv-orbit-left">
-                      <div
-                        className={`tv-orbit-guest ${speakingSpeaker === twinName ? 'is-speaking' : ''}`}
+                      <button
+                        type="button"
+                        className={`tv-orbit-guest tv-orbit-guest-btn ${speakingSpeaker === twinName ? 'is-speaking' : ''}`}
+                        onClick={() => openTwinCenter('profile')}
+                        title="View My Twin · Trust Passport & Permissions"
                       >
                         <div className="tv-orbit-avatar tv-guest-twin">
                           <span>{twinName.slice(0, 2).toUpperCase()}</span>
@@ -2301,7 +2365,7 @@ export const TvClientApp: React.FC = () => {
                         </div>
                         <div className="tv-orbit-name">{twinName}</div>
                         <div className="tv-orbit-role">1:1 AI Twin</div>
-                      </div>
+                      </button>
                     </div>
 
                     {/* Center 104px Ink Fluid Particle Orb */}
@@ -2530,6 +2594,8 @@ export const TvClientApp: React.FC = () => {
         activeRoomId={activeRoomId}
         twinName={twinName}
         userEmail={journeyProfile.email}
+        accountId={journeyProfile.accountId}
+        sealedCount={sealedCount}
         onRenameTwin={handleRenameTwin}
         onSignOutSetup={handleSignOutSetup}
         initialSourcesTab={sourcesModalTab}
