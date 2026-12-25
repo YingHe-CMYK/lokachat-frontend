@@ -24,6 +24,7 @@ import {
 import TwinGrowthModal from "./TwinGrowthModal";
 import MagicTvChannel from "./MagicTvChannel";
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
+import { LokaBrandMark } from "../tv/Icons";
 import "./scout.css";
 import "./workbench.css";
 
@@ -590,31 +591,39 @@ export default function TwinWorkbench({
       {/* ── Ultra-clean Global Top Bar: ONLY 2 Primary Views (Channel | My Twin) ── */}
       {!loading && !onboardingOpen && (
         <header className="wb-global-bar">
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <strong style={{ fontSize: 15.5, letterSpacing: "-0.02em", color: "#142230" }}>LokaChat</strong>
-            <div className="wb-mode-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "tv"}
-                className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
-                onClick={() => setMode("tv")}
-              >
-                📺 {tr("频道", "Channel")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode !== "tv"}
-                className={`wb-mode-tab ${mode !== "tv" ? "is-active" : ""}`}
-                onClick={() => setMode("chat")}
-              >
-                💬 {tr("我的分身", "My Twin")}
-              </button>
-            </div>
+          <div className="wb-global-left">
+            <button
+              type="button"
+              className="wb-brand-link"
+              onClick={() => setMode("tv")}
+            >
+              <LokaBrandMark size={22} />
+              <span>LokaChat</span>
+            </button>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="wb-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "tv"}
+              className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
+              onClick={() => setMode("tv")}
+            >
+              {tr("频道", "Channel")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode !== "tv"}
+              className={`wb-mode-tab ${mode !== "tv" ? "is-active" : ""}`}
+              onClick={() => setMode("chat")}
+            >
+              {tr("我的分身", "My Twin")}
+            </button>
+          </div>
+
+          <div className="wb-global-right">
             <button
               type="button"
               className="wb-nora-pill"
@@ -623,7 +632,7 @@ export default function TwinWorkbench({
             >
               <span className="wb-dot" />
               <span>{twinName}</span>
-              <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
+              <span className="wb-sim-chip" translate="no">{similarity.similarity_pct}%</span>
             </button>
             <LangSwitch />
             {onLogout && (

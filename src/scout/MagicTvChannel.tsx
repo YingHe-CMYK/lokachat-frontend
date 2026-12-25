@@ -1,515 +1,784 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lang, tr } from "../i18n";
-import type {
+import { useLang } from "../i18n";
+import {
   createScoutApi,
-  TvChannelState,
-  TvExpert,
-  TvRoundtableTurn,
-  TvTopic,
+  type TvChannelState,
+  type TvExpert,
+  type TvRoundtableTurn,
+  type TvTopic,
 } from "./scoutApi";
+import { ParticleOrb } from "../tv/ParticleOrb";
+import {
+  IconArrowLeft,
+  IconMic,
+  IconMicOff,
+  IconPause,
+  IconPlay,
+  IconSearch,
+  IconSend,
+  IconSpark,
+  IconUsers,
+  IconVolume,
+  IconVolumeMute,
+  IconX,
+} from "../tv/Icons";
 
-interface TranscriptEntry {
-  id: string;
-  isUser?: boolean;
-  speaker_id: string;
-  speaker_name: string;
-  speaker_role: string;
-  initials: string;
-  accent: string;
-  text: string;
-}
-
-type SpeechRecLike = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-};
-
-export default function MagicTvChannel({
-  api,
-  twinName,
-  similarityPct,
-  onOpenTwinModal,
-  onFindPeople,
-}: {
+interface Props {
   api: ReturnType<typeof createScoutApi>;
   twinName: string;
   similarityPct: number;
   onOpenTwinModal: () => void;
   onFindPeople: (query: string) => void;
-}) {
-  const [channel, setChannel] = useState<TvChannelState | null>(null);
-  const [experts, setExperts] = useState<TvExpert[]>([]);
+}
+
+type ChannelView = "broadcast" | "call";
+
+export function MagicTvChannel({
+  api,
+  twinName,
+  similarityPct,
+  onOpenTwinModal,
+  onFindPeople,
+}: Props) {
+  const lang = useLang();
+  const isZh = lang === "zh";
+  const tr = useCallback((zh: string, en: string) => (isZh ? zh : en), [isZh]);
+
+  const [state, setState] = useState<TvChannelState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<ChannelView>("broadcast");
   const [activeIds, setActiveIds] = useState<string[]>([]);
-  const [topics, setTopics] = useState<TvTopic[]>([]);
-  const [currentTopic, setCurrentTopic] = useState("");
-  const [danmakuPaused, setDanmakuPaused] = useState(false);
-
-  const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
+  const [selectedTopic, setSelectedTopic] = useState<TvTopic | null>(null);
+  const [customTopicInput, setCustomTopicInput] = useState("");
+  const [turns, setTurns] = useState<TvRoundtableTurn[]>([]);
   const [findQuery, setFindQuery] = useState("");
-  const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [summonInput, setSummonInput] = useState("");
-  const [summoning, setSummoning] = useState(false);
-
-  const [voiceCallOn, setVoiceCallOn] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [input, setInput] = useState("");
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speakingSpeakerId, setSpeakingSpeakerId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [summonOpen, setSummonOpen] = useState(false);
+  const [summonText, setSummonText] = useState("");
+  const [summonBusy, setSummonBusy] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
-  const abortRef = useRef<AbortController | null>(null);
-  const speechRecRef = useRef<SpeechRecLike | null>(null);
+  const recognitionRef = useRef<any>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const speechAbortRef = useRef(false);
 
-  const activeExperts = useMemo(() => {
-    const picked = experts.filter((e) => activeIds.includes(e.id));
-    return picked.length > 0 ? picked : experts.slice(0, 3);
-  }, [experts, activeIds]);
-
-  const tracks = useMemo(() => {
-    const t: TvTopic[][] = [[], [], []];
-    topics.forEach((item, idx) => t[idx % 3].push(item));
-    return t;
-  }, [topics]);
-
-  const stopSpeechNow = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+  const stopSpeech = useCallback(() => {
+    speechAbortRef.current = true;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      /* ignore */
     }
-    setSpeakingId(null);
+    setSpeakingSpeakerId(null);
   }, []);
 
-  const speakTurnsSequentially = useCallback(
-    (turns: TvRoundtableTurn[]) => {
-      if (!voiceCallOn || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
+  const speakTurns = useCallback(
+    (newTurns: TvRoundtableTurn[]) => {
+      if (!voiceOn || muted || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      stopSpeech();
+      speechAbortRef.current = false;
       const synth = window.speechSynthesis;
-      const curLang = lang() === "zh" ? "zh-CN" : "en-US";
-
-      let idx = 0;
+      const queue = [...newTurns];
       const next = () => {
-        if (idx >= turns.length) {
-          setSpeakingId(null);
+        if (speechAbortRef.current || queue.length === 0) {
+          setSpeakingSpeakerId(null);
           return;
         }
-        const turn = turns[idx++];
-        const u = new SpeechSynthesisUtterance(turn.text);
-        u.lang = curLang;
-        u.pitch = turn.voice_pitch || 1.0;
-        u.rate = turn.voice_rate || 1.02;
-        u.onstart = () => setSpeakingId(turn.speaker_id);
-        u.onend = () => next();
-        u.onerror = () => {
-          setSpeakingId(null);
-          next();
-        };
-        synth.speak(u);
+        const item = queue.shift()!;
+        const utt = new SpeechSynthesisUtterance(item.text);
+        utt.lang = isZh ? "zh-CN" : "en-US";
+        utt.pitch = item.voice_pitch || 1.0;
+        utt.rate = item.voice_rate || 1.04;
+        utt.onstart = () => setSpeakingSpeakerId(item.speaker_id);
+        utt.onend = () => next();
+        utt.onerror = () => next();
+        synth.speak(utt);
       };
       next();
     },
-    [voiceCallOn],
+    [voiceOn, muted, isZh, stopSpeech],
   );
 
+  // Load 15D-backed channel state (domain-matched experts + personalized topics)
   useEffect(() => {
     let alive = true;
-    api
-      .getTvChannel()
-      .then((res) => {
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await api.getTvChannel();
         if (!alive) return;
-        setChannel(res);
-        const list = res.experts || [];
-        setExperts(list);
-        const defIds =
-          res.default_active_ids?.length
-            ? res.default_active_ids
-            : list.slice(0, 3).map((e) => e.id);
-        setActiveIds(defIds);
-        setTopics(res.topics || []);
-        if (res.topics?.length) {
-          const first = res.topics[0];
-          setCurrentTopic(lang() === "zh" ? first.title_zh : first.title_en);
+        setState(res);
+        setActiveIds(res.default_active_ids || res.experts.slice(0, 3).map((e: TvExpert) => e.id));
+        if (res.topics.length > 0) {
+          setSelectedTopic(res.topics[0]);
         }
-      })
-      .catch(() => {});
+      } catch {
+        /* ignore */
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
     return () => {
       alive = false;
-      stopSpeechNow();
-      abortRef.current?.abort();
-      speechRecRef.current?.stop();
+      stopSpeech();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
     };
-  }, [api, stopSpeechNow]);
+  }, [api, stopSpeech]);
+
+  // Live call duration timer
+  useEffect(() => {
+    if (view !== "call") {
+      setElapsedSec(0);
+      return;
+    }
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [view]);
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [transcript.length, busy]);
+  }, [turns, busy]);
 
-  const triggerRoundtable = useCallback(
-    async (topicText: string, userMsg = "", resetTranscript = false) => {
-      const cleanTopic = (topicText || currentTopic || tr("当前核心业务拆解", "Core strategy breakdown")).trim();
-      stopSpeechNow();
-      abortRef.current?.abort();
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
+  const activeExperts = useMemo(() => {
+    if (!state) return [];
+    const set = new Set(activeIds);
+    const picked = state.experts.filter((e) => set.has(e.id));
+    return picked.length > 0 ? picked : state.experts.slice(0, 3);
+  }, [state, activeIds]);
 
-      setCurrentTopic(cleanTopic);
-      setError("");
-      setBusy(true);
-
-      const baseList = resetTranscript ? [] : transcript;
-      const nextList: TranscriptEntry[] = [...baseList];
-      if (userMsg.trim()) {
-        nextList.push({
-          id: `u_${Date.now()}`,
-          isUser: true,
-          speaker_id: "owner",
-          speaker_name: tr("我", "You"),
-          speaker_role: tr("主持人", "Host"),
-          initials: "ME",
-          accent: "#18344c",
-          text: userMsg.trim(),
-        });
-      }
-      setTranscript(nextList);
-
-      try {
-        const res = await api.runTvRoundtable(
-          {
-            topic: cleanTopic,
-            user_message: userMsg.trim(),
-            active_agents: activeExperts,
-            history: nextList.slice(-6).map((x) => ({ speaker: x.speaker_name, text: x.text })),
-            lang: lang(),
-          },
-          ctrl.signal,
-        );
-        if (ctrl.signal.aborted) return;
-        const added: TranscriptEntry[] = (res.turns || []).map((t, i) => ({
-          id: `t_${Date.now()}_${i}`,
-          speaker_id: t.speaker_id,
-          speaker_name: t.speaker_name,
-          speaker_role: t.speaker_role,
-          initials: t.initials,
-          accent: t.accent,
-          text: t.text,
-        }));
-        setTranscript((prev) => [...prev, ...added]);
-        if (res.find_people_query) setFindQuery(res.find_people_query);
-        speakTurnsSequentially(res.turns || []);
-      } catch (e) {
-        if (!ctrl.signal.aborted) {
-          setError(tr("频道请求失败，请重试。", "Roundtable request failed, please retry.") + ` (${String((e as Error)?.message || e)})`);
-        }
-      } finally {
-        if (!ctrl.signal.aborted) setBusy(false);
-      }
-    },
-    [activeExperts, api, currentTopic, speakTurnsSequentially, stopSpeechNow, transcript],
-  );
-
-  const toggleVoiceCall = () => {
-    if (voiceCallOn) {
-      setVoiceCallOn(false);
-      setListening(false);
-      stopSpeechNow();
-      speechRecRef.current?.stop();
-      speechRecRef.current = null;
-      return;
-    }
-    setVoiceCallOn(true);
-    const w = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecLike;
-      webkitSpeechRecognition?: new () => SpeechRecLike;
-    };
-    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Rec) return;
-    try {
-      const rec = new Rec();
-      rec.lang = lang() === "zh" ? "zh-CN" : "en-US";
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = (ev) => {
-        stopSpeechNow();
-        let finalTxt = "";
-        for (let i = 0; i < ev.results.length; i++) {
-          if (ev.results[i].isFinal) finalTxt += ev.results[i][0].transcript;
-        }
-        if (finalTxt.trim().length >= 2) {
-          void triggerRoundtable(currentTopic, finalTxt.trim(), false);
-        }
-      };
-      rec.onerror = () => setListening(false);
-      rec.onend = () => setListening(false);
-      rec.start();
-      speechRecRef.current = rec;
-      setListening(true);
-    } catch {
-      setListening(false);
-    }
-  };
-
-  const handleToggleExpert = (id: string) => {
+  const toggleExpert = (id: string) => {
     setActiveIds((prev) => {
       if (prev.includes(id)) {
-        return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
+        if (prev.length <= 1) return prev;
+        return prev.filter((x) => x !== id);
       }
-      return [...prev, id].slice(-3);
+      if (prev.length >= 4) return [...prev.slice(1), id];
+      return [...prev, id];
     });
   };
 
-  const handleSummon = async () => {
-    const p = summonInput.trim();
-    if (!p || summoning) return;
-    setSummoning(true);
+  const runRoundtable = useCallback(
+    async (topicTitle: string, userMessage = "", resetTurns = false) => {
+      if (!topicTitle.trim() || busy) return;
+      stopSpeech();
+      setView("call");
+      setBusy(true);
+
+      const baseTurns = resetTurns ? [] : turns;
+      const nextTurns = [...baseTurns];
+      if (userMessage.trim()) {
+        nextTurns.push({
+          speaker_id: "user",
+          speaker_name: tr("你", "You"),
+          speaker_role: tr("插话", "Live"),
+          initials: "ME",
+          accent: "#0f1115",
+          voice_pitch: 1.0,
+          voice_rate: 1.0,
+          text: userMessage.trim(),
+        });
+      }
+      setTurns(nextTurns);
+
+      try {
+        const res = await api.runTvRoundtable({
+          topic: topicTitle,
+          active_agents: activeExperts,
+          user_message: userMessage,
+          history: nextTurns.slice(-6).map((t) => ({ speaker: t.speaker_name, text: t.text })),
+          lang: isZh ? "zh" : "en",
+        });
+        const merged = [...nextTurns, ...(res.turns || [])];
+        setTurns(merged);
+        if (res.find_people_query) setFindQuery(res.find_people_query);
+        if (res.turns && res.turns.length > 0) speakTurns(res.turns);
+      } catch {
+        setTurns((prev) => [
+          ...prev,
+          {
+            speaker_id: "system",
+            speaker_name: tr("系统", "System"),
+            speaker_role: "",
+            initials: "!",
+            accent: "#8a92a0",
+            voice_pitch: 1.0,
+            voice_rate: 1.0,
+            text: tr("圆桌连接暂时中断，请再试一次。", "Connection interrupted. Please try again."),
+          },
+        ]);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, activeExperts, busy, isZh, speakTurns, stopSpeech, tr, turns],
+  );
+
+  const handleSelectTopic = (tp: TvTopic) => {
+    setSelectedTopic(tp);
+    setFindQuery("");
+    const title = isZh ? tp.title_zh : tp.title_en;
+    void runRoundtable(title, "", true);
+  };
+
+  const handleStartCustomTopic = () => {
+    const q = customTopicInput.trim();
+    if (!q) {
+      if (selectedTopic) handleSelectTopic(selectedTopic);
+      return;
+    }
+    const custom: TvTopic = {
+      id: `custom_${Date.now()}`,
+      title_zh: q,
+      title_en: q,
+      tag: tr("自选议题", "Custom"),
+    };
+    setSelectedTopic(custom);
+    setCustomTopicInput("");
+    setFindQuery("");
+    void runRoundtable(q, "", true);
+  };
+
+  const handleSendInterrupt = () => {
+    const msg = input.trim();
+    if (!msg) return;
+    setInput("");
+    const title = selectedTopic ? (isZh ? selectedTopic.title_zh : selectedTopic.title_en) : msg;
+    void runRoundtable(title, msg, false);
+  };
+
+  const toggleVoiceChannel = () => {
+    if (voiceOn) {
+      stopSpeech();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
+      setListening(false);
+      setVoiceOn(false);
+      return;
+    }
+    setVoiceOn(true);
+    setMuted(false);
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
     try {
-      const res = await api.summonTvExpert(p, channel?.domain || "web3_ai");
-      setExperts((prev) => [res.expert, ...prev]);
-      setActiveIds((prev) => [res.expert.id, ...prev.slice(0, 2)]);
-      setSummonInput("");
-      setDrawerOpen(false);
-    } finally {
-      setSummoning(false);
+      const rec = new SpeechRec();
+      rec.lang = isZh ? "zh-CN" : "en-US";
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.onstart = () => setListening(true);
+      rec.onend = () => setListening(false);
+      rec.onresult = (ev: any) => {
+        const last = ev.results[ev.results.length - 1];
+        const transcript = (last?.[0]?.transcript || "").trim();
+        if (transcript.length >= 2) {
+          stopSpeech();
+          const title = selectedTopic
+            ? isZh
+              ? selectedTopic.title_zh
+              : selectedTopic.title_en
+            : transcript;
+          void runRoundtable(title, transcript, false);
+        }
+      };
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      /* TTS-only fallback */
     }
   };
 
-  const handleSend = () => {
-    const txt = input.trim();
-    if (!txt) return;
-    setInput("");
-    if (!transcript.length) {
-      void triggerRoundtable(txt, txt, true);
-    } else {
-      void triggerRoundtable(currentTopic, txt, false);
+  const handleSummon = async () => {
+    const p = summonText.trim();
+    if (!p || summonBusy) return;
+    setSummonBusy(true);
+    try {
+      const res = await api.summonTvExpert(p, state?.domain || "web3_ai");
+      if (res.expert) {
+        setState((prev) => (prev ? { ...prev, experts: [res.expert, ...prev.experts] } : prev));
+        setActiveIds((prev) => [res.expert.id, ...prev.slice(0, 3)]);
+        setSummonText("");
+        setSummonOpen(false);
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setSummonBusy(false);
     }
   };
+
+  const formatTimer = (sec: number) => {
+    const m = String(Math.floor(sec / 60)).padStart(2, "0");
+    const s = String(sec % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  };
+
+  const rows = useMemo(() => {
+    const tps = state?.topics || [];
+    return [
+      tps.filter((_, i) => i % 3 === 0),
+      tps.filter((_, i) => i % 3 === 1),
+      tps.filter((_, i) => i % 3 === 2),
+    ];
+  }, [state]);
+
+  const currentTopicTitle = selectedTopic
+    ? isZh
+      ? selectedTopic.title_zh
+      : selectedTopic.title_en
+    : "";
+
+  const activeSpeakerObj = useMemo(() => {
+    if (!speakingSpeakerId) return null;
+    if (speakingSpeakerId === "twin") return { name: twinName, role: tr("你的 1:1 分身", "Your 1:1 Twin") };
+    const ex = state?.experts.find((e) => e.id === speakingSpeakerId);
+    if (ex) return { name: isZh ? ex.name_zh : ex.name_en, role: ex.domain };
+    return null;
+  }, [speakingSpeakerId, state, twinName, isZh, tr]);
+
+  if (loading) {
+    return (
+      <div className="stv-shell">
+        <div className="stv-chassis">
+          <div className="stv-loading">
+            <ParticleOrb size={76} speaking />
+            <span>{tr("正在同步你的 15D 识海与领域专家…", "Syncing your 15D Memory Sea & domain experts…")}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="tv-studio-page">
-      {/* ── Calm Ambient Topic Stream (Soft-edge marquee, no boxy clutter) ── */}
-      <section className="tv-stream-band">
-        <div className="tv-band-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="wb-dot" />
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#1d3145" }}>
-              {channel
-                ? `${tr(channel.domain_label_zh, channel.domain_label_en)} · ${tr("为你生成的频道议题", "Tailored Topics")}`
-                : tr("常驻频道", "Living Channel")}
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="tv-ghost-btn" onClick={() => setDanmakuPaused((p) => !p)}>
-              {danmakuPaused ? tr("▶ 恢复滚动", "▶ Resume") : tr("⏸ 暂停", "⏸ Pause")}
-            </button>
-            <button type="button" className="tv-ghost-btn is-solid" onClick={() => setDrawerOpen((v) => !v)}>
-              + {tr("切换 / 召唤专家", "Experts")} ({activeExperts.length})
-            </button>
-          </div>
-        </div>
+    <div className="stv-shell">
+      <div className="stv-chassis">
+        <div className="stv-body">
+          {/* ── Left: Porcelain Optical Stage ── */}
+          <div className="stv-screen">
+            <div className="stv-screen-sheen" aria-hidden="true" />
 
-        <div className={`tv-danmaku-tracks tv-fade-edges ${danmakuPaused ? "is-paused" : ""}`}>
-          {tracks.map((row, rIdx) => (
-            <div key={rIdx} className={`tv-track tv-track-${rIdx}`}>
-              <div className="tv-track-inner">
-                {[...row, ...row].map((tp, tIdx) => {
-                  const label = tr(tp.title_zh, tp.title_en);
-                  return (
+            {view === "broadcast" ? (
+              <div className="stv-stage">
+                {/* Minimal Broadcast Header */}
+                <div className="stv-stage-header">
+                  <div className="stv-stage-meta">
+                    <span className="stv-live-dot" />
+                    <span className="stv-meta-strong">
+                      {isZh ? state?.domain_label_zh : state?.domain_label_en}
+                    </span>
+                    <span className="stv-sep">·</span>
+                    <span>
+                      {tr(`${state?.memory_count || 0} 条识海记忆`, `${state?.memory_count || 0} memories`)}
+                    </span>
+                    <span className="stv-sep">·</span>
+                    <span>
+                      {tr(`${activeExperts.length} 位专家待命`, `${activeExperts.length} experts ready`)}
+                    </span>
+                  </div>
+                  <div className="stv-stage-actions">
                     <button
-                      key={`${tp.id}_${tIdx}`}
                       type="button"
-                      className="tv-topic-chip"
-                      onClick={() => void triggerRoundtable(label, "", true)}
+                      className="stv-circle-btn"
+                      onClick={() => setPaused((p) => !p)}
+                      title={paused ? tr("继续流动", "Resume stream") : tr("暂停流动", "Pause stream")}
                     >
-                      <span className="tv-topic-tag">{tp.tag}</span>
-                      <span>{label}</span>
+                      {paused ? <IconPlay size={14} /> : <IconPause size={14} />}
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+                    <button
+                      type="button"
+                      className="stv-pill-btn"
+                      onClick={() => setSummonOpen(true)}
+                    >
+                      <IconUsers size={13} />
+                      <span>{tr("专家席位", "Experts")}</span>
+                    </button>
+                  </div>
+                </div>
 
-      {/* ── Expert Roster & Dynamic Summon Drawer ── */}
-      {drawerOpen && (
-        <section className="tv-drawer-card">
-          <div className="wb-card-head" style={{ marginBottom: 10 }}>
-            <span className="wb-card-title">
-              {tr("为你匹配的专属智囊团（最多选 3 位与你的分身同台）", "Matched Specialists (pick up to 3 alongside your Twin)")}
-            </span>
-            <button type="button" className="tv-ghost-btn" onClick={() => setDrawerOpen(false)}>
-              {tr("完成", "Done")}
-            </button>
-          </div>
+                {/* Centered Studio Hero */}
+                <div className="stv-hero">
+                  <ParticleOrb size={86} speaking={false} />
+                  <h1>
+                    {tr(
+                      `${twinName} 正在为你推演常驻议题`,
+                      `${twinName} is curating live topics for you`,
+                    )}
+                  </h1>
+                  <p>
+                    {tr(
+                      "点击下方任意议题开启真人级圆桌，或点击右侧头像调整在场专家",
+                      "Select any topic below to start a live roundtable, or toggle experts on the right rail",
+                    )}
+                  </p>
+                </div>
 
-          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            <input
-              className="wb-input"
-              value={summonInput}
-              onChange={(e) => setSummonInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void handleSummon()}
-              placeholder={tr("输入任意想召唤的新专家，例如：美国 SEC 合规律师 / DePIN 矿池运营官…", "Summon any specialist, e.g. US SEC Counsel / GPU Cluster Lead…")}
-            />
-            <button type="button" className="wb-send-btn" disabled={summoning || !summonInput.trim()} onClick={() => void handleSummon()}>
-              {summoning ? tr("生成中…", "Summoning…") : tr("+ 召唤", "+ Summon")}
-            </button>
-          </div>
-
-          <div className="tv-expert-grid">
-            {experts.map((ex) => {
-              const onStage = activeExperts.some((a) => a.id === ex.id);
-              return (
-                <button
-                  key={ex.id}
-                  type="button"
-                  className={`tv-expert-pick ${onStage ? "is-on" : ""}`}
-                  onClick={() => handleToggleExpert(ex.id)}
+                {/* Porcelain Danmaku Topic River */}
+                <div
+                  className={`stv-river ${paused ? "is-paused" : ""}`}
+                  onMouseEnter={() => setPaused(true)}
+                  onMouseLeave={() => setPaused(false)}
                 >
-                  <span className="tv-seat-avatar" translate="no" style={{ background: ex.accent }}>
-                    {ex.initials}
-                  </span>
-                  <div style={{ textAlign: "left", minWidth: 0, flex: 1 }}>
-                    <strong style={{ fontSize: 13, color: "#142230", display: "block" }}>{tr(ex.name_zh, ex.name_en)}</strong>
-                    <small style={{ fontSize: 11.5, color: "#5c7084", display: "block" }}>{ex.domain}</small>
+                  {rows.map((row, rIdx) => (
+                    <div key={rIdx} className={`stv-marquee-row row-${rIdx}`}>
+                      <div className="stv-marquee-track">
+                        {[...row, ...row].map((tp, idx) => (
+                          <button
+                            key={`${tp.id}_${idx}`}
+                            type="button"
+                            className="stv-topic-pill"
+                            onClick={() => handleSelectTopic(tp)}
+                          >
+                            <span className="stv-topic-tag">{tp.tag}</span>
+                            <span className="stv-topic-title">
+                              {isZh ? tp.title_zh : tp.title_en}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Bottom Studio Quick-Start Bar */}
+                <div className="stv-broadcast-dock">
+                  <div className="stv-dock-input-wrap">
+                    <IconSpark size={15} className="stv-dock-icon" />
+                    <input
+                      className="stv-dock-input"
+                      value={customTopicInput}
+                      onChange={(e) => setCustomTopicInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleStartCustomTopic();
+                      }}
+                      placeholder={tr(
+                        "输入任意你想讨论的问题，直接拉起分身与专家圆桌…",
+                        "Enter any topic to launch a live roundtable with your Twin & experts…",
+                      )}
+                    />
+                    <button
+                      type="button"
+                      className="stv-solid-btn"
+                      onClick={handleStartCustomTopic}
+                    >
+                      <span>{tr("开启圆桌", "Start Roundtable")}</span>
+                      <IconSend size={13} />
+                    </button>
                   </div>
-                  <span className="wb-sim-chip" style={onStage ? undefined : { background: "#eef3f8", color: "#5c7084" }}>
-                    {onStage ? tr("在台 ✓", "Active") : tr("上台", "Add")}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* ── Unified Main Stage Card: On-Stage Seats + Live Roundtable + Voice Call Bar ── */}
-      <section className="tv-main-stage">
-        <div className="tv-stage-seats">
-          <button
-            type="button"
-            className={`tv-seat-card is-twin ${speakingId === "twin" ? "is-speaking" : ""}`}
-            onClick={onOpenTwinModal}
-            title={tr("点击查看 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
-          >
-            <img src="/twin-mascot.webp" alt={twinName} className="tv-seat-img" />
-            <div className="tv-seat-text">
-              <strong>{twinName}</strong>
-              <small className="is-green">
-                {tr("我的 1:1 分身", "My 1:1 Twin")} · {similarityPct}%
-              </small>
-            </div>
-          </button>
-
-          {activeExperts.map((ex) => (
-            <div key={ex.id} className={`tv-seat-card ${speakingId === ex.id ? "is-speaking" : ""}`}>
-              <span className="tv-seat-avatar" translate="no" style={{ background: ex.accent }}>
-                {ex.initials}
-              </span>
-              <div className="tv-seat-text">
-                <strong>{tr(ex.name_zh, ex.name_en)}</strong>
-                <small>{ex.domain}</small>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="tv-topic-banner">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-            <span className="tv-live-pill">{tr("当前议题", "Topic")}</span>
-            <strong className="tv-topic-title">
-              {currentTopic || tr("选择上方任意话题，或在下方直接开口讨论", "Pick a topic above or start speaking below")}
-            </strong>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-            {!transcript.length && currentTopic && (
-              <button type="button" className="wb-send-btn" disabled={busy} onClick={() => void triggerRoundtable(currentTopic, "", true)}>
-                ▶ {tr("开始讨论", "Start")}
-              </button>
-            )}
-            {findQuery && (
-              <button type="button" className="wb-btn-sm is-green" onClick={() => onFindPeople(findQuery)}>
-                🔍 {tr("去找这类真人 →", "Find Humans →")}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {error && (
-          <div style={{ padding: "8px 12px", borderRadius: 10, background: "#fff5f5", color: "#9b2c2c", fontSize: 12.5 }}>
-            {error}
-          </div>
-        )}
-
-        <div className="tv-transcript-list">
-          {transcript.length === 0 && !busy ? (
-            <div className="tv-empty-hint">
-              {tr(
-                "点击「开始讨论」或在下方输入/开启语音——你的 1:1 分身会先基于你的 15D 识海表态，随后在场专家给出直接交锋与建议。",
-                "Click Start or speak below — your 1:1 Twin leads from your 15D Memory Sea, followed by concrete pushback from the active specialists.",
-              )}
-            </div>
-          ) : (
-            transcript.map((item) => (
-              <div key={item.id} className={`tv-turn-row ${item.isUser ? "is-user" : ""}`}>
-                <span className="tv-seat-avatar" translate="no" style={{ background: item.accent, width: 32, height: 32, fontSize: 11.5 }}>
-                  {item.initials}
-                </span>
-                <div className="tv-turn-body">
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-                    <strong style={{ fontSize: 13, color: "#142230" }}>{item.speaker_name}</strong>
-                    <span style={{ fontSize: 11.5, color: "#687d92" }}>{item.speaker_role}</span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13.8, lineHeight: 1.6, color: "#1c2d3e" }}>{item.text}</p>
                 </div>
               </div>
-            ))
-          )}
-          {busy && (
-            <div style={{ padding: "8px 12px", fontSize: 12.5, color: "#5c7084" }}>
-              {tr("分身与在场专家正在结合你的 15D 识海实时讨论…", "Your Twin & specialists are deliberating…")}
-            </div>
-          )}
-          <div ref={transcriptEndRef} />
-        </div>
+            ) : (
+              /* ── STATE 2: Live Roundtable Call Room ── */
+              <div className="stv-stage stv-call-stage">
+                {/* Clean Call Top Nav */}
+                <div className="stv-call-nav">
+                  <div className="stv-call-nav-left">
+                    <button
+                      type="button"
+                      className="stv-pill-btn"
+                      onClick={() => {
+                        stopSpeech();
+                        setView("broadcast");
+                      }}
+                    >
+                      <IconArrowLeft size={13} />
+                      <span>{tr("频道", "Channel")}</span>
+                    </button>
+                    <div className="stv-call-topic" title={currentTopicTitle}>
+                      <span className="stv-live-dot" />
+                      <span>{currentTopicTitle}</span>
+                    </div>
+                  </div>
+                  <div className="stv-call-nav-right">
+                    <span className="stv-timer" translate="no">{formatTimer(elapsedSec)}</span>
+                    <button
+                      type="button"
+                      className="stv-pill-btn"
+                      onClick={() => onFindPeople(findQuery || currentTopicTitle)}
+                    >
+                      <IconSearch size={13} />
+                      <span>{tr("找真人解决", "Find Humans")}</span>
+                    </button>
+                  </div>
+                </div>
 
-        <div className="tv-call-bar">
-          <button
-            type="button"
-            className={`wb-btn-sm ${voiceCallOn ? "is-green" : ""}`}
-            onClick={toggleVoiceCall}
-          >
-            {voiceCallOn
-              ? listening
-                ? tr("🎙 通话中（开口即打断）", "🎙 Live Call")
-                : tr("🔊 语音已开", "🔊 Voice On")
-              : tr("📞 语音频道", "📞 Voice")}
-          </button>
+                {/* Compact Living Presence Strip */}
+                <div className="stv-presence-strip">
+                  <div className="stv-presence-orb">
+                    <ParticleOrb size={56} speaking={busy || Boolean(speakingSpeakerId)} />
+                    <div className="stv-presence-status">
+                      <strong>
+                        {busy
+                          ? tr("专家正在交锋…", "Roundtable thinking…")
+                          : activeSpeakerObj
+                            ? activeSpeakerObj.name
+                            : `${twinName} · ${tr("圆桌在线", "Live")}`}
+                      </strong>
+                      <span>
+                        {busy
+                          ? tr("结合你的 15D 识海生成真实观点", "Synthesizing from your 15D Memory Sea")
+                          : activeSpeakerObj
+                            ? activeSpeakerObj.role
+                            : tr("随时打字或开麦插话", "Type or speak anytime to interrupt")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="stv-participant-chips">
+                    <button
+                      type="button"
+                      className={`stv-p-chip ${speakingSpeakerId === "twin" ? "is-speaking" : ""}`}
+                      onClick={onOpenTwinModal}
+                      title={tr("查看 15D 识海与成长", "Open 15D Memory Sea")}
+                    >
+                      <span className="stv-live-dot" />
+                      <span>{twinName}</span>
+                      <span className="stv-p-pct" translate="no">{similarityPct}%</span>
+                    </button>
+                    {activeExperts.map((ex) => (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        className={`stv-p-chip ${speakingSpeakerId === ex.id ? "is-speaking" : ""}`}
+                        onClick={() => setSummonOpen(true)}
+                      >
+                        <span className="stv-p-init" translate="no">{ex.initials}</span>
+                        <span>{isZh ? ex.name_zh : ex.name_en}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          {speakingId && (
-            <button type="button" className="wb-btn-sm" onClick={stopSpeechNow}>
-              ✋ {tr("打断", "Interrupt")}
+                {/* Clean Editorial Transcript (No nested boxes!) */}
+                <div className="stv-transcript">
+                  {turns.map((t, i) => {
+                    const isUser = t.speaker_id === "user";
+                    const isTwin = t.speaker_id === "twin";
+                    return (
+                      <div
+                        key={i}
+                        className={`stv-turn ${isUser ? "is-user" : ""} ${speakingSpeakerId === t.speaker_id ? "is-speaking" : ""}`}
+                      >
+                        <div
+                          className={`stv-turn-badge ${isUser ? "is-obsidian" : isTwin ? "is-twin" : ""}`}
+                          translate="no"
+                        >
+                          {t.initials}
+                        </div>
+                        <div className="stv-turn-content">
+                          <div className="stv-turn-head">
+                            <strong>{t.speaker_name}</strong>
+                            {t.speaker_role && <span>{t.speaker_role}</span>}
+                          </div>
+                          <p>{t.text}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {busy && (
+                    <div className="stv-turn is-thinking">
+                      <div className="stv-turn-badge" translate="no">…</div>
+                      <div className="stv-turn-content">
+                        <p>{tr("正在结合 15D 识海展开新一轮交锋…", "Generating next roundtable turn from your 15D memory…")}</p>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={transcriptEndRef} />
+                </div>
+
+                {/* Floating Ceramic Call Dock */}
+                <div className="stv-call-dock">
+                  <button
+                    type="button"
+                    className={`stv-circle-btn ${voiceOn ? "is-active-solid" : ""}`}
+                    onClick={toggleVoiceChannel}
+                    title={voiceOn ? tr("关闭语音插话", "Stop voice") : tr("开启语音插话", "Start voice")}
+                  >
+                    {voiceOn ? <IconMic size={15} /> : <IconMicOff size={15} />}
+                  </button>
+                  {voiceOn && (
+                    <button
+                      type="button"
+                      className="stv-circle-btn"
+                      onClick={() => {
+                        if (!muted) stopSpeech();
+                        setMuted((m) => !m);
+                      }}
+                      title={muted ? tr("取消静音", "Unmute") : tr("静音播报", "Mute voice")}
+                    >
+                      {muted ? <IconVolumeMute size={15} /> : <IconVolume size={15} />}
+                    </button>
+                  )}
+                  <input
+                    className="stv-call-input"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendInterrupt();
+                      }
+                    }}
+                    placeholder={
+                      listening
+                        ? tr("正在听你说话…", "Listening live…")
+                        : tr("随时插话改变讨论方向（按回车立即切入）…", "Interrupt anytime (Enter to jump in)…")
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="stv-solid-circle-btn"
+                    disabled={busy || !input.trim()}
+                    onClick={handleSendInterrupt}
+                    title={tr("发送插话", "Send")}
+                  >
+                    <IconSend size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ── Right: 76px Slim Ceramic Circular Avatar Rail ── */}
+          <aside className="stv-rail" aria-label={tr("在场与可选专家", "Experts rail")}>
+            {/* Owner 1:1 Twin Avatar */}
+            <button
+              type="button"
+              className="stv-rail-item is-twin"
+              onClick={onOpenTwinModal}
+              data-label={`${twinName} · ${similarityPct}%`}
+              title={tr("查看 15D 识海与分身成长", "Open 15D Memory Sea & Growth")}
+            >
+              <span className="stv-rail-avatar is-twin-avatar">
+                <img src="/twin-mascot.webp" alt={twinName} />
+                <span className="stv-rail-pip" />
+              </span>
+              <span className="stv-rail-caption">{twinName}</span>
             </button>
-          )}
 
-          <input
-            className="wb-input"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSend()}
-            placeholder={tr("随时插话改变讨论方向（按回车立即切入）…", "Interrupt live to steer the discussion…")}
-          />
+            <div className="stv-rail-divider" />
 
-          <button type="button" className="wb-send-btn" disabled={busy || !input.trim()} onClick={handleSend}>
-            {tr("发送 →", "Send →")}
-          </button>
+            {/* Domain-Matched Expert Circles */}
+            <div className="stv-rail-list">
+              {(state?.experts || []).map((ex: TvExpert) => {
+                const isOn = activeIds.includes(ex.id);
+                const isSpeaking = speakingSpeakerId === ex.id;
+                const displayName = isZh ? ex.name_zh : ex.name_en;
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    className={`stv-rail-item ${isOn ? "is-on" : ""} ${isSpeaking ? "is-speaking" : ""}`}
+                    onClick={() => toggleExpert(ex.id)}
+                    title={`${displayName} · ${ex.domain}\n${isZh ? ex.lens_zh : ex.lens_en}`}
+                  >
+                    <span className="stv-rail-avatar" translate="no">
+                      {ex.initials}
+                    </span>
+                    <span className="stv-rail-caption">
+                      {displayName.slice(0, isZh ? 4 : 7)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="stv-rail-add"
+              onClick={() => setSummonOpen(true)}
+              title={tr("召唤自定义领域专家", "Summon custom expert")}
+            >
+              +
+            </button>
+          </aside>
         </div>
-      </section>
+      </div>
+
+      {/* ── Clean Monochrome Expert Management & Summon Modal ── */}
+      {summonOpen && (
+        <div className="stv-modal-backdrop" onClick={() => setSummonOpen(false)}>
+          <div className="stv-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="stv-modal-head">
+              <div>
+                <h3>{tr("专家席位与自定义召唤", "Roundtable Experts")}</h3>
+                <p>
+                  {tr(
+                    "已根据你的 15D 识海匹配专属领域专家（最多同时在场 4 位）",
+                    "Matched to your 15D Memory Sea (up to 4 active on stage)",
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="stv-circle-btn"
+                onClick={() => setSummonOpen(false)}
+                aria-label="Close"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <div className="stv-summon-row">
+              <input
+                className="stv-modal-input"
+                value={summonText}
+                onChange={(e) => setSummonText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && void handleSummon()}
+                placeholder={tr(
+                  "临时召唤任意专家，如：Solana MEV 架构师 / 美国合规律师…",
+                  "Summon any specialist, e.g. Solana MEV Architect / US Crypto Counsel…",
+                )}
+              />
+              <button
+                type="button"
+                className="stv-solid-btn"
+                disabled={summonBusy || !summonText.trim()}
+                onClick={() => void handleSummon()}
+              >
+                {summonBusy ? tr("生成中…", "Creating…") : tr("召唤入场", "Summon")}
+              </button>
+            </div>
+
+            <div className="stv-expert-list">
+              {(state?.experts || []).map((ex) => {
+                const isOn = activeIds.includes(ex.id);
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    className={`stv-expert-row ${isOn ? "is-on" : ""}`}
+                    onClick={() => toggleExpert(ex.id)}
+                  >
+                    <div className="stv-expert-row-init" translate="no">{ex.initials}</div>
+                    <div className="stv-expert-row-body">
+                      <div className="stv-expert-row-top">
+                        <strong>{isZh ? ex.name_zh : ex.name_en}</strong>
+                        <span>{ex.domain}</span>
+                      </div>
+                      <p>{isZh ? ex.lens_zh : ex.lens_en}</p>
+                    </div>
+                    <span className={`stv-expert-state ${isOn ? "is-on" : ""}`}>
+                      {isOn ? tr("在场", "Active") : tr("邀请", "Invite")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+export default MagicTvChannel;
