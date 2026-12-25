@@ -162,7 +162,6 @@ export function MagicTvChannel({
         if (prev.length <= 1) return prev;
         return prev.filter((x) => x !== id);
       }
-      if (prev.length >= 4) return [...prev.slice(1), id];
       return [...prev, id];
     });
   };
@@ -307,7 +306,7 @@ export function MagicTvChannel({
       const res = await api.summonTvExpert(p, state?.domain || "web3_ai");
       if (res.expert) {
         setState((prev) => (prev ? { ...prev, experts: [res.expert, ...prev.experts] } : prev));
-        setActiveIds((prev) => [res.expert.id, ...prev.slice(0, 3)]);
+        setActiveIds((prev) => [res.expert.id, ...prev]);
         setSummonText("");
         setSummonOpen(false);
       }
@@ -716,8 +715,8 @@ export function MagicTvChannel({
                 <h3>{tr("专家席位与自定义召唤", "Roundtable Experts")}</h3>
                 <p>
                   {tr(
-                    "已根据你的 15D 识海匹配专属领域专家（最多同时在场 4 位）",
-                    "Matched to your 15D Memory Sea (up to 4 active on stage)",
+                    "已根据你的 15D 识海匹配专属领域专家",
+                    "Matched to your 15D Memory Sea",
                   )}
                 </p>
               </div>
