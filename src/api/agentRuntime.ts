@@ -546,12 +546,31 @@ export async function saveCustomExternalAgent(input: {
   const current = readCustomExternalAgents();
   writeCustomExternalAgents([agent, ...current]);
 
-  // Best-effort sync to optional backend /api/v1/agents/custom (non-blocking)
+  // Best-effort sync to optional backend /api/v1/agents/custom (strictly matching CustomExternalAgentIn schema)
   try {
+    const backendMode =
+      agent.sourceKind === 'external_endpoint'
+        ? 'endpoint'
+        : agent.sourceKind === 'hf_weights'
+          ? 'hf_model'
+          : 'github_skill';
     void fetch(`${getPlatformBase()}/api/v1/agents/custom`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(agent),
+      body: JSON.stringify({
+        name: agent.name,
+        role: agent.role,
+        org: agent.org,
+        bio: agent.bio,
+        mode: backendMode,
+        endpoint_url: agent.externalEndpointUrl || '',
+        endpoint_protocol: agent.externalProtocol || 'openai',
+        upstream_skill_url: agent.upstreamSkillUrl || '',
+        hf_model_id: agent.hfModelId || '',
+        secret_key: agent.externalApiKey || '',
+        avatar_url: '',
+        tags: ['custom', backendMode],
+      }),
     }).catch(() => {});
   } catch {
     // standalone mode — local storage is authoritative

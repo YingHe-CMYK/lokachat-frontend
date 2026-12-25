@@ -1436,6 +1436,31 @@ const OPEN_AGENT_SEEDS: OpenAgentSeed[] = [
     upstreamSkillUrl:
       'https://raw.githubusercontent.com/msitarzewski/agency-agents/main/strategy/nexus-strategy.md',
   },
+  {
+    id: 'autoresearch',
+    name: 'AutoResearch',
+    short: 'AutoResearch',
+    title: 'Autonomous Overnight ML Experiment Loop Agent',
+    org: 'karpathy/autoresearch',
+    domain: 'Autonomous ML Research & Evals',
+    initials: 'AR',
+    avatarSlug: 'openhands',
+    avatarUrlOverride: 'https://github.com/karpathy.png?size=200',
+    githubRepo: 'karpathy/autoresearch',
+    githubStars: 102900,
+    starsLabel: '★ 102.9k',
+    bio: 'Autonomous overnight ML experiment loop agent by Andrej Karpathy — edits code, runs fixed-budget evaluations, keeps improvements, and reverts regressions.',
+    reasons: [
+      'Executes tight hypothesis → train → eval → git commit loops autonomously',
+      'Optimizes a crisp scalar metric under strict compute budgets',
+      'Maintains minimal, hackable single-file experiment harnesses',
+    ],
+    voiceHint: 'male',
+    pitch: 1.0,
+    rate: 1.01,
+    openFocus: 'defining a single scalar eval metric and an automated 5-minute experiment harness',
+    replyAngle: 'running an iterative AutoResearch ablation sweep to prove the gain quantitatively',
+  },
 ];
 
 export const GITHUB_OPEN_AGENTS: LegendProfile[] = OPEN_AGENT_SEEDS.map((s) => ({
@@ -1583,4 +1608,30 @@ export function legendToPlatformPerson(legend: LegendProfile): PlatformPerson {
 
 export function isLegendKey(key?: string): boolean {
   return Boolean(key && (key.startsWith('legend:') || key.startsWith('agent:')));
+}
+
+export function findLegendByFlexibleKey(rawKey?: string, rawName?: string): LegendProfile | undefined {
+  if (rawKey && LEGEND_BY_KEY[rawKey]) return LEGEND_BY_KEY[rawKey];
+  if (rawKey) {
+    const stripped = rawKey
+      .replace(/^github:(?:legend|titan|agent)\|?/i, '')
+      .replace(/^(?:legend|agent):/i, '')
+      .trim()
+      .toLowerCase();
+    const byId = ALL_FEATURED_MINDS.find(
+      (m) =>
+        m.id.toLowerCase() === stripped ||
+        m.key.toLowerCase() === stripped ||
+        m.short.toLowerCase() === stripped,
+    );
+    if (byId) return byId;
+  }
+  if (rawName) {
+    const cleanName = rawName.trim().toLowerCase();
+    const byName = ALL_FEATURED_MINDS.find(
+      (m) => m.name.toLowerCase() === cleanName || m.short.toLowerCase() === cleanName,
+    );
+    if (byName) return byName;
+  }
+  return undefined;
 }

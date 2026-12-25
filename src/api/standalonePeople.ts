@@ -55,18 +55,27 @@ const STOP_WORDS = new Set([
 let cachedIndex: RawIndexedFounder[] | null = null;
 let inflightLoad: Promise<RawIndexedFounder[] | null> | null = null;
 
-export function resolveStandalonePortraitUrl(rawUrl: string): string {
+const GITHUB_PAGES_PORTRAIT_BASE =
+  'https://yinghe-cmyk.github.io/lokachat-twin-demo/portraits/';
+
+export function resolveStandalonePortraitUrl(rawUrl: string, backendOnline = false): string {
   const clean = (rawUrl || '').trim();
   if (!clean) return '';
   if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('data:image/')) {
     return clean;
   }
   if (clean.startsWith('/portraits/')) {
+    const filename = clean.slice('/portraits/'.length);
     // On GitHub Pages (`/lokachat-twin-demo/studio/`), portraits live at `/lokachat-twin-demo/portraits/`
     if (ASSET_BASE.includes('/studio/')) {
-      return `${ASSET_BASE}../portraits/${clean.slice('/portraits/'.length)}`;
+      return `${ASSET_BASE}../portraits/${filename}`;
     }
-    return clean;
+    // When local :8000 backend is online, serve via local Vite proxy `/portraits/`
+    if (backendOnline) {
+      return clean;
+    }
+    // Standalone at root `/` without backend -> load real portrait from GitHub Pages corpus host
+    return `${GITHUB_PAGES_PORTRAIT_BASE}${filename}`;
   }
   return clean;
 }

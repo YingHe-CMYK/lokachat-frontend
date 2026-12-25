@@ -29,6 +29,7 @@ import {
   sendEmailInvites,
   subscribeIncomingCalls,
   subscribeRoomStream,
+  transcribeAudioViaStt,
   updateAuthTwin,
   type ByokConfig,
   type EmailInviteRecord,
@@ -53,6 +54,7 @@ import {
   LEGEND_BY_KEY,
   RAIL_LEGENDS,
   RAIL_TITANS,
+  findLegendByFlexibleKey,
   isLegendKey,
   legendToPlatformPerson,
   pickLegendsForIdea,
@@ -324,7 +326,7 @@ export const TvClientApp: React.FC = () => {
   // Backend telemetry & SSE state
   const [apiConnected, setApiConnected] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
-  const [corpusCount, setCorpusCount] = useState(2181);
+  const [corpusCount, setCorpusCount] = useState(2174);
   const [sealedCount, setSealedCount] = useState(() => nostrClient.getStats().totalEvents);
 
   // Real SQLite-persisted Twin permissions
@@ -382,6 +384,22 @@ export const TvClientApp: React.FC = () => {
   const [confirmingInviteId, setConfirmingInviteId] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<BlobPart[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const hydratedSharedRoomRef = useRef<string | null>(null);
+  const sendCallMessageRef = useRef<
+    (
+      e?: React.FormEvent,
+      overrideText?: string,
+      overrides?: {
+        roomId?: string;
+        participants?: PlatformPerson[];
+        idea?: IdeaItem;
+        allowWhileBusy?: boolean;
+      },
+    ) => Promise<void>
+  >(async () => {});
   const activeNeuralAudioRef = useRef<HTMLAudioElement | null>(null);
   const callSessionEpochRef = useRef(0);
 
@@ -457,9 +475,20 @@ export const TvClientApp: React.FC = () => {
       stopAllActiveAudio();
       webrtcClient.close();
       realtimeVoiceClient.disconnect();
+      if (mediaStreamRef.current) {
+        for (const t of mediaStreamRef.current.getTracks()) {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
+        mediaStreamRef.current = null;
+      }
       setRealtimeState('idle');
       setRealtimeNotice(null);
       setRealtimeStreamingText('');
+      setMicListening(false);
     }
   }, [screenState, stopAllActiveAudio]);
 
@@ -468,15 +497,31 @@ export const TvClientApp: React.FC = () => {
       stopAllActiveAudio();
       webrtcClient.close();
       realtimeVoiceClient.disconnect();
+      if (mediaStreamRef.current) {
+        for (const t of mediaStreamRef.current.getTracks()) {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
+        mediaStreamRef.current = null;
+      }
     };
   }, [stopAllActiveAudio]);
 
-  // Handle shareable Room URL (?room=room_xxx) on load -> hydrate persisted room & messages
+  // Handle shareable Room URL (?room=room_xxx) ONCE on load -> hydrate persisted room & messages
   useEffect(() => {
     if (typeof window === 'undefined' || !journeyProfile) return;
     const params = new URLSearchParams(window.location.search);
     const sharedRoomId = params.get('room');
-    if (!sharedRoomId) return;
+    if (!sharedRoomId || hydratedSharedRoomRef.current === sharedRoomId) return;
+    hydratedSharedRoomRef.current = sharedRoomId;
+
+    // Clean ?room= from URL so subsequent state updates/re-renders never yank user back
+    params.delete('room');
+    const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
 
     void fetchRoom(sharedRoomId).then((res) => {
       if (!res.ok || !res.room) {
@@ -495,20 +540,28 @@ export const TvClientApp: React.FC = () => {
       const hydratedParts: PlatformPerson[] = rawParts
         .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
         .map((p, idx) => {
-          const k = String(p.key || `peer_${idx}`);
-          const known = LEGEND_BY_KEY[k];
+          const k = String(p.key || p.id || `peer_${idx}`);
+          const nm = String(p.name || 'Participant');
+          // Cross-platform participant resolution: matches Desktop keys, Mobile IDs, or names
+          const known = findLegendByFlexibleKey(k, nm);
           if (known) return legendToPlatformPerson(known);
           return {
             key: k,
-            name: String(p.name || 'Participant'),
+            name: nm,
             role: String(p.role || 'Guest'),
             org: String(p.org || 'Independent'),
-            avatarUrl: FOUNDER_BY_KEY[k]?.avatarUrl || '',
+            avatarUrl:
+              (typeof p.avatar_url === 'string' && p.avatar_url) ||
+              FOUNDER_BY_KEY[k]?.avatarUrl ||
+              '',
             bio: String(p.bio || ''),
             matchPct: 95,
             passedChecks: 9,
             totalChecks: 10,
             reasons: [],
+            upstreamSkillUrl:
+              typeof p.upstream_skill_url === 'string' ? p.upstream_skill_url : undefined,
+            hfModelId: typeof p.hf_model_id === 'string' ? p.hf_model_id : undefined,
             fromBackend: true,
           };
         });
@@ -520,9 +573,9 @@ export const TvClientApp: React.FC = () => {
         res.messages.map((m) => ({
           id: m.message_id,
           senderName: m.sender_name,
-          senderRole: m.role === 'user' ? 'Participant' : 'Agent',
+          senderRole: m.role === 'user' || m.role === 'human' ? 'Participant' : 'Agent',
           senderKey: m.sender_key,
-          isUser: m.role === 'user',
+          isUser: m.role === 'user' || m.role === 'human',
           text: m.content,
           timestamp: m.created_at ? m.created_at.slice(11, 16) : formatClock(),
           eventId: m.nostr_event_id || undefined,
@@ -536,7 +589,7 @@ export const TvClientApp: React.FC = () => {
     });
   }, [ideas, journeyProfile, showToast]);
 
-  // Real-Time Room SSE Sync (/api/v1/rooms/{id}/stream) — deduplicated by message_id
+  // Real-Time Room SSE Sync (/api/v1/rooms/{id}/stream) — robust deduplication by ID, nostr_event_id & role+text
   useEffect(() => {
     if (screenState !== 'call' || !activeRoomId || !apiConnected) {
       setRoomStreamConnected(false);
@@ -546,26 +599,35 @@ export const TvClientApp: React.FC = () => {
       activeRoomId,
       (incoming) => {
         setCallMessages((prev) => {
+          // 1. Primary dedup by message_id or nostr_event_id
           if (prev.some((m) => m.id === incoming.message_id)) return prev;
-          // Also deduplicate rapid echoes of our own message within the same room
-          const tail = prev.slice(-4);
-          if (
-            tail.some(
-              (m) =>
-                m.senderName === incoming.sender_name &&
-                m.text.trim() === incoming.content.trim(),
-            )
-          ) {
+          if (incoming.nostr_event_id && prev.some((m) => m.eventId === incoming.nostr_event_id)) {
             return prev;
           }
+
+          // 2. Role + text dedup within last 8 turns (local bubble uses 'You' while backend stores username!)
+          const incomingTrimmed = incoming.content.trim();
+          const incomingIsHuman =
+            incoming.role.toLowerCase() === 'user' || incoming.role.toLowerCase() === 'human';
+          const tail = prev.slice(-8);
+          if (incomingIsHuman) {
+            if (tail.some((m) => m.isUser && m.text.trim() === incomingTrimmed)) {
+              return prev;
+            }
+          } else {
+            if (tail.some((m) => !m.isUser && m.text.trim() === incomingTrimmed)) {
+              return prev;
+            }
+          }
+
           return [
             ...prev,
             {
               id: incoming.message_id,
               senderName: incoming.sender_name,
-              senderRole: incoming.role === 'user' ? 'Peer' : 'Agent',
+              senderRole: incomingIsHuman ? 'Peer' : 'Agent',
               senderKey: incoming.sender_key,
-              isUser: incoming.role === 'user',
+              isUser: incomingIsHuman,
               text: incoming.content,
               timestamp: incoming.created_at ? incoming.created_at.slice(11, 16) : formatClock(),
               eventId: incoming.nostr_event_id || undefined,
@@ -1033,6 +1095,7 @@ export const TvClientApp: React.FC = () => {
         existingRoomId?: string;
         skipEmailInvite?: boolean;
         startWebRtcTarget?: string;
+        initialUserMessage?: string;
       },
     ) => {
       voiceEngine.stopBroadcastSpeech();
@@ -1138,6 +1201,16 @@ export const TvClientApp: React.FC = () => {
           fromBackend: false,
         });
       }
+
+      // 5. If launched via voice dictation from Broadcast/Focus, dispatch initial user message with fresh roomId & participants!
+      if (opts?.initialUserMessage && opts.initialUserMessage.trim()) {
+        void sendCallMessageRef.current(undefined, opts.initialUserMessage.trim(), {
+          roomId,
+          participants,
+          idea,
+          allowWhileBusy: true,
+        });
+      }
     },
     [
       journeyProfile?.accountId,
@@ -1154,10 +1227,23 @@ export const TvClientApp: React.FC = () => {
 
   // Send Real Message -> Seal Nostr E2EE -> POST /api/v1/chat/turn (Zero Fake Replies!)
   const handleSendCallMessage = useCallback(
-    async (e?: React.FormEvent, overrideText?: string) => {
+    async (
+      e?: React.FormEvent,
+      overrideText?: string,
+      overrides?: {
+        roomId?: string;
+        participants?: PlatformPerson[];
+        idea?: IdeaItem;
+        allowWhileBusy?: boolean;
+      },
+    ) => {
       if (e) e.preventDefault();
       const text = (overrideText ?? callInput).trim();
-      if (!text || llmThinking) return;
+      if (!text || (llmThinking && !overrides?.allowWhileBusy)) return;
+
+      const effectiveRoomId = overrides?.roomId ?? activeRoomId;
+      const effectiveParticipants = overrides?.participants ?? callParticipants;
+      const effectiveIdea = overrides?.idea ?? selectedIdea;
 
       stopAllActiveAudio();
       setCallInput('');
@@ -1167,7 +1253,7 @@ export const TvClientApp: React.FC = () => {
 
       // 1. Seal user's utterance with AES-256-GCM + NIP-01 SHA-256 + real WebSocket relay attempt
       const userRec = await nostrClient.saveEncryptedMessage({
-        roomId: activeRoomId,
+        roomId: effectiveRoomId,
         plaintext: text,
         senderName: 'You',
         senderRole: 'Host',
@@ -1191,9 +1277,9 @@ export const TvClientApp: React.FC = () => {
       if (text.length >= 12) {
         savedCallMessageIdsRef.current.add(userMsg.id);
         void recordTrainingConclusion({
-          topic: selectedIdea.title,
-          ideaId: selectedIdea.id,
-          roomId: activeRoomId,
+          topic: effectiveIdea.title,
+          ideaId: effectiveIdea.id,
+          roomId: effectiveRoomId,
           source: 'user',
           speakerName: 'You',
           conclusion: text,
@@ -1229,20 +1315,20 @@ export const TvClientApp: React.FC = () => {
       };
 
       let targetQueue: SpeakerTarget[];
-      if (relayAll && callParticipants.length > 0) {
+      if (relayAll && effectiveParticipants.length > 0) {
         // Put addressed participant first if selected, then remaining participants (up to 3 total)
         const ordered = addressedParticipantKey
           ? [
-              ...callParticipants.filter((p) => p.key === addressedParticipantKey),
-              ...callParticipants.filter((p) => p.key !== addressedParticipantKey),
+              ...effectiveParticipants.filter((p) => p.key === addressedParticipantKey),
+              ...effectiveParticipants.filter((p) => p.key !== addressedParticipantKey),
             ]
-          : callParticipants;
+          : effectiveParticipants;
         targetQueue = ordered.slice(0, 3).map(toTarget);
       } else if (addressedParticipantKey) {
-        const picked = callParticipants.find((p) => p.key === addressedParticipantKey);
+        const picked = effectiveParticipants.find((p) => p.key === addressedParticipantKey);
         targetQueue = [picked ? toTarget(picked) : twinTarget];
-      } else if (callParticipants.length > 0) {
-        targetQueue = [toTarget(callParticipants[callMessages.length % callParticipants.length])];
+      } else if (effectiveParticipants.length > 0) {
+        targetQueue = [toTarget(effectiveParticipants[callMessages.length % effectiveParticipants.length])];
       } else {
         targetQueue = [twinTarget];
       }
@@ -1273,16 +1359,17 @@ export const TvClientApp: React.FC = () => {
               : `The host asked: "${text}". Respond directly to the points just raised above by ${targetQueue[stepIdx - 1].name}—build on, sharpen, or challenge them from your own distinct perspective.`;
 
           const res = await sendChatTurn({
-            room_id: activeRoomId,
+            room_id: effectiveRoomId,
             account_id: journeyProfile?.accountId || 'me',
             speaker_key: target.key,
             speaker_name: target.name,
             speaker_role: target.role,
             speaker_bio: target.bio,
-            topic: selectedIdea.title,
+            topic: effectiveIdea.title,
             user_message: turnPrompt,
             user_name: journeyProfile?.username || 'You',
             nostr_event_id: stepIdx === 0 ? userRec.id : '',
+            persist_user_message: stepIdx === 0,
             byok: readByokConfig(),
             history: rollingHistory.slice(-12),
             training_conclusions: trainingConclusions,
@@ -1309,7 +1396,7 @@ export const TvClientApp: React.FC = () => {
 
           const replyText = res.replyMessage.content;
           const replyRec = await nostrClient.saveEncryptedMessage({
-            roomId: activeRoomId,
+            roomId: effectiveRoomId,
             plaintext: replyText,
             senderName: target.name,
             senderRole: target.org,
@@ -1352,8 +1439,8 @@ export const TvClientApp: React.FC = () => {
           });
 
           // If routed via Direct API while backend is reachable, mirror into room SSE log for remote guests
-          if (res.mode === 'direct_api' && apiConnected && !activeRoomId.startsWith('room_local_')) {
-            void postRoomMessage(activeRoomId, {
+          if (res.mode === 'direct_api' && apiConnected && !effectiveRoomId.startsWith('room_local_')) {
+            void postRoomMessage(effectiveRoomId, {
               sender_key: target.key,
               sender_name: target.name,
               role: 'assistant',
@@ -1397,6 +1484,10 @@ export const TvClientApp: React.FC = () => {
     ],
   );
 
+  useEffect(() => {
+    sendCallMessageRef.current = handleSendCallMessage;
+  }, [handleSendCallMessage]);
+
   // Full-Duplex Low-Latency OpenAI Realtime WebRTC Voice Toggle
   const handleToggleRealtimeVoice = useCallback(async () => {
     if (realtimeState === 'live' || realtimeState === 'connecting') {
@@ -1404,6 +1495,7 @@ export const TvClientApp: React.FC = () => {
       setRealtimeState('idle');
       setRealtimeStreamingText('');
       setSpeakingSpeaker(null);
+      setMicListening(false);
       showToast('Realtime WebRTC Voice disconnected');
       return;
     }
@@ -1438,9 +1530,13 @@ export const TvClientApp: React.FC = () => {
           setRealtimeState(st);
           if (st === 'live') {
             setRealtimeNotice(null);
+            setMicListening(true);
             showToast(detail || `Realtime Live · WebRTC (${targetName})`);
-          } else if (st === 'error' && detail) {
-            setRealtimeNotice(detail);
+          } else if (st === 'idle') {
+            setMicListening(false);
+          } else if (st === 'error') {
+            setMicListening(false);
+            if (detail) setRealtimeNotice(detail);
           }
         },
         onSpeakingChange: (who) => {
@@ -1539,7 +1635,93 @@ export const TvClientApp: React.FC = () => {
     twinName,
   ]);
 
-  // Mic / Voice Recognition (cancels audio <150ms!)
+  const dispatchVoiceTranscript = useCallback(
+    (transcript: string) => {
+      const clean = transcript.trim();
+      if (!clean) return;
+      if (screenState === 'call') {
+        void handleSendCallMessage(undefined, clean);
+      } else {
+        const targetIdea = screenState === 'broadcast' ? airingIdea : selectedIdea;
+        const legend = legendToPlatformPerson(pickLegendsForIdea(targetIdea)[0]);
+        const realTwo = fallbackMatchForIdea(targetIdea, 0).slice(0, 2);
+        // Pass initialUserMessage directly into startCallSession to eliminate stale closure bug!
+        void startCallSession(targetIdea, [legend, ...realTwo], {
+          initialUserMessage: clean,
+        });
+        showToast(`Heard “${clean.slice(0, 48)}” — joining live room`);
+      }
+    },
+    [airingIdea, handleSendCallMessage, screenState, selectedIdea, showToast, startCallSession],
+  );
+
+  // Fallback MediaRecorder -> Real STT (/api/v1/voice/stt or Direct OpenAI Whisper, ZERO fake transcripts!)
+  const startMediaRecorderFallback = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      showToast('Microphone capture unavailable in this browser — type directly below');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      mediaChunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          mediaChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = mediaChunksRef.current;
+        mediaChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        if (mediaStreamRef.current) {
+          for (const t of mediaStreamRef.current.getTracks()) {
+            try {
+              t.stop();
+            } catch {
+              // ignore
+            }
+          }
+          mediaStreamRef.current = null;
+        }
+        setMicListening(false);
+        if (chunks.length === 0) return;
+
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 250) return;
+        showToast('Transcribing audio via STT…');
+        void transcribeAudioViaStt(blob, 'voice-clip.webm').then((res) => {
+          if (res.ok && res.text) {
+            dispatchVoiceTranscript(res.text);
+          } else {
+            showToast(res.error || 'Could not transcribe audio clip');
+          }
+        });
+      };
+
+      recorder.start();
+      setMicListening(true);
+      showToast('Recording audio… Tap Mic again to transcribe');
+    } catch {
+      setMicListening(false);
+      showToast('Microphone permission denied — allow mic access or type directly below');
+    }
+  }, [dispatchVoiceTranscript, showToast]);
+
+  // Mic / Voice Recognition (cancels audio <150ms!, falls back cleanly to MediaRecorder + Whisper STT)
   const startSpeechCapture = useCallback(() => {
     stopAllActiveAudio();
     voiceEngine.stopBroadcastSpeech();
@@ -1549,7 +1731,7 @@ export const TvClientApp: React.FC = () => {
         lang: string;
         interimResults: boolean;
         onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
+        onerror: ((ev: { error?: string }) => void) | null;
         onend: (() => void) | null;
         start: () => void;
         stop: () => void;
@@ -1558,7 +1740,7 @@ export const TvClientApp: React.FC = () => {
         lang: string;
         interimResults: boolean;
         onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
+        onerror: ((ev: { error?: string }) => void) | null;
         onend: (() => void) | null;
         start: () => void;
         stop: () => void;
@@ -1566,7 +1748,7 @@ export const TvClientApp: React.FC = () => {
     };
     const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!Rec) {
-      showToast('Voice dictation unavailable in this browser — type directly below');
+      void startMediaRecorderFallback();
       return;
     }
     try {
@@ -1577,22 +1759,17 @@ export const TvClientApp: React.FC = () => {
       setMicListening(true);
       recognition.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
-        if (!transcript) return;
-        if (screenState === 'call') {
-          void handleSendCallMessage(undefined, transcript);
-        } else {
-          const targetIdea = screenState === 'broadcast' ? airingIdea : selectedIdea;
-          const legend = legendToPlatformPerson(pickLegendsForIdea(targetIdea)[0]);
-          const realTwo = fallbackMatchForIdea(targetIdea, 0).slice(0, 2);
-          void startCallSession(targetIdea, [legend, ...realTwo]).then(() => {
-            void handleSendCallMessage(undefined, transcript);
-          });
-          showToast(`Heard “${transcript.slice(0, 48)}” — joining live room`);
+        if (transcript) {
+          dispatchVoiceTranscript(transcript);
         }
       };
-      recognition.onerror = () => {
+      recognition.onerror = (ev) => {
+        const code = String(ev?.error || '');
         setMicListening(false);
         recognitionRef.current = null;
+        if (code === 'network' || code === 'service-not-allowed' || code === 'not-allowed') {
+          void startMediaRecorderFallback();
+        }
       };
       recognition.onend = () => {
         setMicListening(false);
@@ -1602,10 +1779,19 @@ export const TvClientApp: React.FC = () => {
     } catch {
       setMicListening(false);
       recognitionRef.current = null;
+      void startMediaRecorderFallback();
     }
-  }, [airingIdea, handleSendCallMessage, screenState, selectedIdea, showToast, startCallSession, stopAllActiveAudio]);
+  }, [dispatchVoiceTranscript, startMediaRecorderFallback, stopAllActiveAudio]);
 
   const stopSpeechCapture = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
     try {
       recognitionRef.current?.stop();
     } catch {

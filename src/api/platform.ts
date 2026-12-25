@@ -487,7 +487,7 @@ function normalizePortrait(raw: unknown): string {
     return trimmed;
   }
   if (trimmed.startsWith('/portraits/')) {
-    return resolveStandalonePortraitUrl(trimmed);
+    return resolveStandalonePortraitUrl(trimmed, lastBackendReachable === true);
   }
   if (
     trimmed.startsWith('/legends/') ||
@@ -498,7 +498,9 @@ function normalizePortrait(raw: unknown): string {
   }
   const m = trimmed.match(/(?:^|\/)((?:portraits|legends|legend-portraits|agent-avatars)\/[^/?#]+)$/);
   if (m) {
-    if (m[1].startsWith('portraits/')) return resolveStandalonePortraitUrl(`/${m[1]}`);
+    if (m[1].startsWith('portraits/')) {
+      return resolveStandalonePortraitUrl(`/${m[1]}`, lastBackendReachable === true);
+    }
     return `${ASSET_BASE}${m[1]}`;
   }
   return trimmed;
@@ -928,11 +930,25 @@ export async function postRoomMessage(
 ): Promise<{ ok: boolean; message?: PersistedRoomMessage }> {
   if (lastBackendReachable === false) return { ok: false };
   try {
+    // Send both canonical & compatible RoomMessageIn fields
+    const body = {
+      speaker_name: payload.sender_name,
+      sender_name: payload.sender_name,
+      speaker_role: payload.role,
+      role: payload.role,
+      text: payload.content,
+      content: payload.content,
+      participant_id: payload.sender_key,
+      sender_key: payload.sender_key,
+      provider: payload.provider || '',
+      model: payload.model || '',
+      nostr_event_id: payload.nostr_event_id || '',
+    };
     const data = await fetchJson<Record<string, unknown>>(
       `/api/v1/rooms/${encodeURIComponent(roomId)}/messages`,
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       },
       5000,
     );
@@ -970,14 +986,20 @@ export function subscribeRoomStream(
       const msgObj = (
         parsed.message && typeof parsed.message === 'object' ? parsed.message : parsed
       ) as Record<string, unknown>;
-      if (typeof msgObj.content !== 'string' || !msgObj.content.trim()) return;
+      const bodyText =
+        typeof msgObj.content === 'string' && msgObj.content.trim()
+          ? msgObj.content
+          : typeof msgObj.text === 'string' && msgObj.text.trim()
+            ? msgObj.text
+            : '';
+      if (!bodyText) return;
       onMessage({
         message_id: String(msgObj.message_id || msgObj.id || `sse_${Date.now()}`),
         room_id: String(msgObj.room_id || roomId),
-        sender_key: String(msgObj.sender_key || 'peer'),
-        sender_name: String(msgObj.sender_name || 'Guest'),
-        role: String(msgObj.role || 'user'),
-        content: msgObj.content,
+        sender_key: String(msgObj.sender_key || msgObj.participant_id || 'peer'),
+        sender_name: String(msgObj.sender_name || msgObj.speaker_name || 'Guest'),
+        role: String(msgObj.role || msgObj.speaker_role || 'user'),
+        content: bodyText,
         provider: String(msgObj.provider || ''),
         model: String(msgObj.model || ''),
         nostr_event_id: String(msgObj.nostr_event_id || ''),
@@ -1055,7 +1077,12 @@ export async function requestRealtimeSession(opts: {
       return {
         ok: false,
         status,
-        detail: typeof obj.detail === 'string' ? obj.detail : `Realtime session HTTP ${status}`,
+        detail:
+          typeof obj.detail === 'string' && obj.detail.trim()
+            ? obj.detail
+            : typeof obj.message === 'string' && obj.message.trim()
+              ? obj.message
+              : `Realtime session HTTP ${status}`,
       };
     }
     return {
@@ -1065,6 +1092,97 @@ export async function requestRealtimeSession(opts: {
     };
   } catch {
     return { ok: false, detail: 'Backend unreachable' };
+  }
+}
+
+export async function transcribeAudioViaStt(
+  audioBlob: Blob,
+  filename = 'voice-clip.webm',
+  openAiKey?: string,
+): Promise<{ ok: boolean; text: string; error?: string }> {
+  const byok = readByokConfig();
+  const resolvedOpenAiKey =
+    (openAiKey && openAiKey.trim()) ||
+    (byok.provider === 'openai' && byok.apiKey.trim() ? byok.apiKey.trim() : '');
+
+  // Standalone direct OpenAI Whisper when backend is offline and user configured an OpenAI key
+  if (lastBackendReachable === false && resolvedOpenAiKey) {
+    try {
+      const form = new FormData();
+      form.append('file', audioBlob, filename);
+      form.append('model', 'whisper-1');
+      const base = (byok.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+      const res = await fetch(`${base}/audio/transcriptions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolvedOpenAiKey}`,
+        },
+        body: form,
+      });
+      const raw = await res.text();
+      if (!res.ok) {
+        return { ok: false, text: '', error: `OpenAI Whisper HTTP ${res.status}: ${raw.slice(0, 160)}` };
+      }
+      const parsed = JSON.parse(raw) as { text?: string };
+      const text = (parsed.text || '').trim();
+      return text
+        ? { ok: true, text }
+        : { ok: false, text: '', error: 'No speech detected in audio clip.' };
+    } catch (err) {
+      return {
+        ok: false,
+        text: '',
+        error: err instanceof Error ? err.message : 'Whisper transcription network error.',
+      };
+    }
+  }
+
+  // Try backend /api/v1/voice/stt (attaching X-OpenAI-API-Key ONLY when user has an OpenAI key)
+  try {
+    const form = new FormData();
+    form.append('file', audioBlob, filename);
+    const headers: Record<string, string> = {};
+    const token = getStoredSessionToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (resolvedOpenAiKey) headers['X-OpenAI-API-Key'] = resolvedOpenAiKey;
+
+    const res = await fetch(`${getPlatformBase()}/api/v1/voice/stt`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    const raw = await res.text();
+    if (!res.ok) {
+      let detail = `STT failed (HTTP ${res.status})`;
+      try {
+        const obj = JSON.parse(raw) as Record<string, unknown>;
+        detail = String(obj.detail || obj.message || detail);
+      } catch {
+        // ignore non-json
+      }
+      // If proxy 502/504 and user has an OpenAI key, retry directly against OpenAI Whisper!
+      if ((res.status === 502 || res.status === 504) && resolvedOpenAiKey) {
+        lastBackendReachable = false;
+        return transcribeAudioViaStt(audioBlob, filename, resolvedOpenAiKey);
+      }
+      return { ok: false, text: '', error: detail };
+    }
+    const parsed = JSON.parse(raw) as { text?: string; transcript?: string };
+    const text = String(parsed.text || parsed.transcript || '').trim();
+    return text
+      ? { ok: true, text }
+      : { ok: false, text: '', error: 'No speech detected in recording.' };
+  } catch {
+    if (resolvedOpenAiKey) {
+      lastBackendReachable = false;
+      return transcribeAudioViaStt(audioBlob, filename, resolvedOpenAiKey);
+    }
+    return {
+      ok: false,
+      text: '',
+      error:
+        'Voice STT requires an OpenAI API key in Models & API (or use Chrome/Edge built-in SpeechRecognition).',
+    };
   }
 }
 
@@ -1094,6 +1212,7 @@ async function runDirectChatTurn(payload: {
   external_protocol?: ExternalAgentProtocol;
   external_api_key?: string;
   external_model?: string;
+  persist_user_message?: boolean;
 }): Promise<ChatTurnResult> {
   const byok = payload.byok || readByokConfig();
   const hasExternal = Boolean(payload.external_endpoint_url && payload.external_endpoint_url.trim());
@@ -1204,6 +1323,7 @@ export async function sendChatTurn(payload: {
   external_protocol?: ExternalAgentProtocol;
   external_api_key?: string;
   external_model?: string;
+  persist_user_message?: boolean;
 }): Promise<ChatTurnResult> {
   const activeByok = payload.byok || readByokConfig();
 
@@ -1247,6 +1367,7 @@ export async function sendChatTurn(payload: {
     nostr_event_id: payload.nostr_event_id || '',
     upstream_skill_url: loadedSkillUrl || payload.upstream_skill_url || '',
     hf_model_id: payload.hf_model_id || '',
+    persist_user_message: payload.persist_user_message !== false,
   };
   if (activeByok?.provider) body.provider = activeByok.provider;
   if (activeByok?.apiKey) body.api_key = activeByok.apiKey;

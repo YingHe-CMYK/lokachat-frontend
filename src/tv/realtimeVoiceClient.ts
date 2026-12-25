@@ -51,6 +51,7 @@ export class RealtimeVoiceSession {
   private speakerName = 'Agent';
   private muted = false;
   private speakerMuted = false;
+  private connectEpoch = 0;
 
   getState(): RealtimeVoiceState {
     return this.state;
@@ -136,6 +137,7 @@ export class RealtimeVoiceSession {
 
   async start(opts: StartRealtimeOptions): Promise<{ ok: boolean; code?: string; detail?: string }> {
     this.disconnect();
+    const epoch = ++this.connectEpoch;
     this.callbacks = opts.callbacks || {};
     this.speakerName = opts.speakerName;
     this.currentAssistantBuf = '';
@@ -147,19 +149,31 @@ export class RealtimeVoiceSession {
 
     this.emitState('connecting', `Connecting Realtime WebRTC (${opts.speakerName})…`);
 
-    // Load real upstream GitHub SKILL.md / AGENT.md instructions if bound!
+    // Load real upstream GitHub SKILL.md / AGENT.md instructions if bound; fall back cleanly to bio+topic if fetch fails!
     let instructions = `You are ${opts.speakerName}${opts.speakerRole ? ` (${opts.speakerRole})` : ''} speaking live in a voice roundtable on LokaChat.`;
+    let skillInjected = false;
     if (opts.upstreamSkillUrl) {
       const fetched = await fetchUpstreamAgentSkill(opts.upstreamSkillUrl);
+      if (this.connectEpoch !== epoch) {
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
       if (fetched.ok && fetched.systemPrompt) {
         instructions = `${fetched.systemPrompt}\n\n--- LIVE VOICE ROUNDTABLE ---\nCurrent topic: "${opts.topic || 'Live Discussion'}". Speak naturally and concisely as in a live voice conversation.`;
+        skillInjected = true;
       }
-    } else if (opts.speakerBio) {
-      instructions += `\n\nBackground: ${opts.speakerBio}\nCurrent topic: "${opts.topic || 'Live Discussion'}". Speak naturally and concisely.`;
+    }
+    if (!skillInjected) {
+      if (opts.speakerBio) {
+        instructions += `\n\nBackground: ${opts.speakerBio}`;
+      }
+      instructions += `\nCurrent topic: "${opts.topic || 'Live Discussion'}". Speak naturally and concisely.`;
     }
 
     // Step 1: Mint ephemeral key
     const keyRes = await this.mintEphemeralKey(model, voice, instructions);
+    if (this.connectEpoch !== epoch) {
+      return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+    }
     if (!keyRes.ok || !keyRes.ephemeralKey) {
       this.emitState('error', keyRes.detail);
       return { ok: false, code: keyRes.code, detail: keyRes.detail };
@@ -174,6 +188,16 @@ export class RealtimeVoiceSession {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (this.connectEpoch !== epoch) {
+        for (const t of stream.getTracks()) {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
       this.localStream = stream;
 
       const pc = new RTCPeerConnection();
@@ -185,6 +209,7 @@ export class RealtimeVoiceSession {
       this.remoteAudio = audioEl;
 
       pc.ontrack = (ev) => {
+        if (this.connectEpoch !== epoch) return;
         const [remoteStream] = ev.streams;
         if (remoteStream && this.remoteAudio) {
           this.remoteAudio.srcObject = remoteStream;
@@ -201,6 +226,7 @@ export class RealtimeVoiceSession {
       this.dc = dc;
 
       dc.onopen = () => {
+        if (this.connectEpoch !== epoch) return;
         // Inject REAL loaded upstream SKILL.md instructions + enable Whisper input transcription
         const updatePayload = {
           type: 'session.update',
@@ -225,20 +251,24 @@ export class RealtimeVoiceSession {
       };
 
       dc.onmessage = (ev) => {
+        if (this.connectEpoch !== epoch) return;
         this.handleServerEvent(String(ev.data || ''));
       };
 
       dc.onerror = () => {
+        if (this.connectEpoch !== epoch) return;
         this.emitState('error', 'Realtime WebRTC data channel error.');
       };
 
       dc.onclose = () => {
+        if (this.connectEpoch !== epoch) return;
         if (this.state === 'live') {
           this.emitState('idle');
         }
       };
 
       pc.onconnectionstatechange = () => {
+        if (this.connectEpoch !== epoch) return;
         if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
           this.emitState('error', `WebRTC connection ${pc.connectionState}.`);
         }
@@ -246,7 +276,15 @@ export class RealtimeVoiceSession {
 
       // Step 3: Exchange SDP offer/answer with OpenAI Realtime WebRTC endpoint
       const offer = await pc.createOffer();
+      if (this.connectEpoch !== epoch) {
+        this.disconnect();
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
       await pc.setLocalDescription(offer);
+      if (this.connectEpoch !== epoch) {
+        this.disconnect();
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
 
       const sdpRes = await fetch(
         `https://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
@@ -259,6 +297,10 @@ export class RealtimeVoiceSession {
           body: offer.sdp || '',
         },
       );
+      if (this.connectEpoch !== epoch) {
+        this.disconnect();
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
 
       if (!sdpRes.ok) {
         const errTxt = await sdpRes.text().catch(() => '');
@@ -269,10 +311,18 @@ export class RealtimeVoiceSession {
       }
 
       const answerSdp = await sdpRes.text();
+      if (this.connectEpoch !== epoch) {
+        this.disconnect();
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
       await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
 
       return { ok: true };
     } catch (err) {
+      if (this.connectEpoch !== epoch) {
+        this.disconnect();
+        return { ok: false, code: 'CANCELLED', detail: 'Realtime connection cancelled.' };
+      }
       const msg =
         err instanceof DOMException && err.name === 'NotAllowedError'
           ? 'Microphone permission denied — allow mic access to use Realtime WebRTC Voice.'
@@ -348,6 +398,7 @@ export class RealtimeVoiceSession {
   }
 
   disconnect() {
+    this.connectEpoch += 1;
     if (this.dc) {
       try {
         this.dc.close();

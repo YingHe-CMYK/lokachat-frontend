@@ -374,12 +374,35 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
       const mergedGithub = [...localGithubAgents];
       if (ghRes.ok && ghRes.agents.length > 0) {
-        const localByRepo = new Map(
-          mergedGithub.map((a, idx) => [(a.githubRepo || a.key).toLowerCase(), idx]),
+        // Strictly filter backend results to github_agent only so Legends/Titans NEVER duplicate into GitHub Agents!
+        const backendGithubOnly = ghRes.agents.filter(
+          (remote) =>
+            remote.agentTier === 'github_agent' ||
+            (remote.domain || '').toLowerCase() === 'github_agent' ||
+            (remote.tags || []).some((t) => t.toLowerCase() === 'github_agent'),
         );
-        for (const remote of ghRes.agents) {
-          const repoKey = (remote.githubRepo || remote.key).toLowerCase();
-          const hitIdx = localByRepo.get(repoKey);
+
+        const normId = (k: string) =>
+          k
+            .replace(/^github:(?:legend|titan|agent)\|?/i, '')
+            .replace(/^(?:legend|agent):/i, '')
+            .trim()
+            .toLowerCase();
+
+        // Deduplicate strictly by normalized id OR upstreamSkillUrl (NEVER by githubRepo, since 11 Agency Agents share one repo!)
+        const localById = new Map<string, number>();
+        const localBySkill = new Map<string, number>();
+        mergedGithub.forEach((a, idx) => {
+          localById.set(normId(a.key), idx);
+          if (a.upstreamSkillUrl) localBySkill.set(a.upstreamSkillUrl.trim().toLowerCase(), idx);
+        });
+
+        for (const remote of backendGithubOnly) {
+          const hitBySkill = remote.upstreamSkillUrl
+            ? localBySkill.get(remote.upstreamSkillUrl.trim().toLowerCase())
+            : undefined;
+          const hitById = localById.get(normId(remote.key));
+          const hitIdx = hitBySkill !== undefined ? hitBySkill : hitById;
           if (hitIdx !== undefined) {
             mergedGithub[hitIdx] = {
               ...mergedGithub[hitIdx],
@@ -1879,7 +1902,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                 <IconSearch size={15} />
                 <h2>Directory</h2>
                 <span className="tv-mono-pill">
-                  {dirTotal.toLocaleString()} Profiles · {apiConnected && dirSource === 'backend' ? 'Live API' : 'Local Index'}
+                  {dirTotal.toLocaleString()} Profiles (46 AI Agents + 2,174 Founders) · {apiConnected && dirSource === 'backend' ? 'Live API' : 'Full Local Index'}
                 </span>
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
@@ -2117,7 +2140,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <input
                     type="text"
                     className="tv-search-input"
-                    placeholder="Search GitHub SKILL.md agents, HF weights, OpenClaw, or 2,180 founders..."
+                    placeholder="Search 46 AI Agents (GitHub SKILL.md, HF weights, OpenClaw) or 2,174 founders..."
                     value={dirQuery}
                     onChange={(e) => setDirQuery(e.target.value)}
                     autoFocus
