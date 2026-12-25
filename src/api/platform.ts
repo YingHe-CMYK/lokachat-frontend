@@ -11,6 +11,11 @@
  */
 
 import {
+  fetchUpstreamAgentSkill,
+  type AgentSourceKind,
+  type ExternalAgentProtocol,
+} from './agentRuntime';
+import {
   callDirectLlm,
   hasConfiguredDirectLlm,
   requestDirectOpenAiTts,
@@ -137,6 +142,14 @@ export interface PlatformPerson {
   githubUrl?: string;
   starsLabel?: string;
   agentTier?: 'legend' | 'titan' | 'github_agent';
+  agentSourceKind?: AgentSourceKind;
+  upstreamSkillUrl?: string;
+  hfModelId?: string;
+  hfUrl?: string;
+  externalEndpointUrl?: string;
+  externalProtocol?: ExternalAgentProtocol;
+  externalApiKey?: string;
+  externalModel?: string;
   fromBackend: boolean;
 }
 
@@ -392,6 +405,12 @@ export interface CreateRoomResult {
 export interface ChatTurnResult {
   ok: boolean;
   mode?: 'backend' | 'direct_api';
+  executionSource?: 'external_endpoint' | 'github_skill' | 'hf_weights' | 'backend' | 'direct_api';
+  loadedSkillUrl?: string;
+  loadedSkillRepo?: string;
+  loadedSkillChars?: number;
+  externalAgentHost?: string;
+  hfModelId?: string;
   code?: 'LLM_NOT_CONFIGURED' | 'LLM_UPSTREAM_ERROR' | 'BACKEND_UNREACHABLE' | string;
   detail?: string;
   userMessage?: PersistedRoomMessage;
@@ -871,15 +890,22 @@ async function runDirectChatTurn(payload: {
   byok?: ByokConfig;
   history?: DirectHistoryTurn[];
   training_conclusions?: string[];
+  upstream_skill_url?: string;
+  hf_model_id?: string;
+  external_endpoint_url?: string;
+  external_protocol?: ExternalAgentProtocol;
+  external_api_key?: string;
+  external_model?: string;
 }): Promise<ChatTurnResult> {
   const byok = payload.byok || readByokConfig();
-  if (!hasConfiguredDirectLlm(byok)) {
+  const hasExternal = Boolean(payload.external_endpoint_url && payload.external_endpoint_url.trim());
+  if (!hasExternal && !hasConfiguredDirectLlm(byok)) {
     return {
       ok: false,
       mode: 'direct_api',
       code: 'LLM_NOT_CONFIGURED',
       detail:
-        'Standalone mode — add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / Local Ollama) to start live voice & chat.',
+        'Standalone mode — add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / HuggingFace / Ollama) to run live.',
     };
   }
 
@@ -891,14 +917,27 @@ async function runDirectChatTurn(payload: {
     topic: payload.topic,
     userName: payload.user_name,
     userMessage: payload.user_message,
+    roomId: payload.room_id,
     history: payload.history,
     trainingConclusions: payload.training_conclusions,
+    upstreamSkillUrl: payload.upstream_skill_url,
+    hfModelId: payload.hf_model_id,
+    externalEndpointUrl: payload.external_endpoint_url,
+    externalProtocol: payload.external_protocol,
+    externalApiKey: payload.external_api_key,
+    externalModel: payload.external_model,
   });
 
   if (!res.ok || !res.content) {
     return {
       ok: false,
       mode: 'direct_api',
+      executionSource: res.executionSource,
+      loadedSkillUrl: res.loadedSkillUrl,
+      loadedSkillRepo: res.loadedSkillRepo,
+      loadedSkillChars: res.loadedSkillChars,
+      externalAgentHost: res.externalAgentHost,
+      hfModelId: res.hfModelId,
       code: res.code || 'LLM_UPSTREAM_ERROR',
       detail: res.detail || 'Direct LLM call failed.',
       provider: res.provider,
@@ -911,6 +950,12 @@ async function runDirectChatTurn(payload: {
   return {
     ok: true,
     mode: 'direct_api',
+    executionSource: res.executionSource || 'direct_api',
+    loadedSkillUrl: res.loadedSkillUrl,
+    loadedSkillRepo: res.loadedSkillRepo,
+    loadedSkillChars: res.loadedSkillChars,
+    externalAgentHost: res.externalAgentHost,
+    hfModelId: res.hfModelId,
     provider: res.provider,
     model: res.model,
     latencyMs: res.latencyMs,
@@ -955,12 +1000,40 @@ export async function sendChatTurn(payload: {
   byok?: ByokConfig;
   history?: DirectHistoryTurn[];
   training_conclusions?: string[];
+  upstream_skill_url?: string;
+  hf_model_id?: string;
+  external_endpoint_url?: string;
+  external_protocol?: ExternalAgentProtocol;
+  external_api_key?: string;
+  external_model?: string;
 }): Promise<ChatTurnResult> {
   const activeByok = payload.byok || readByokConfig();
 
-  // Fast standalone path: if backend is known offline, skip waiting on :8000 and call Direct API immediately
+  // Priority 1: Running External Agent HTTP Endpoint always executes directly against that live node!
+  if (payload.external_endpoint_url && payload.external_endpoint_url.trim()) {
+    return runDirectChatTurn({ ...payload, byok: activeByok });
+  }
+
+  // Fast standalone path: if backend is known offline, invoke Direct API (with live GitHub SKILL.md / HF weights) immediately
   if (lastBackendReachable === false) {
     return runDirectChatTurn({ ...payload, byok: activeByok });
+  }
+
+  // If this agent binds a real upstream GitHub SKILL.md / AGENT.md / ElizaOS character.json,
+  // live-fetch its verbatim text so even backend-routed turns run the authentic upstream skill!
+  let loadedSkillUrl: string | undefined;
+  let loadedSkillRepo: string | undefined;
+  let loadedSkillChars: number | undefined;
+  let enrichedSpeakerBio = payload.speaker_bio || '';
+
+  if (payload.upstream_skill_url && payload.upstream_skill_url.trim()) {
+    const skill = await fetchUpstreamAgentSkill(payload.upstream_skill_url.trim());
+    if (skill.ok && skill.systemPrompt) {
+      loadedSkillUrl = skill.url;
+      loadedSkillRepo = skill.repoSlug;
+      loadedSkillChars = skill.rawChars;
+      enrichedSpeakerBio = skill.systemPrompt;
+    }
   }
 
   const body: Record<string, unknown> = {
@@ -969,11 +1042,13 @@ export async function sendChatTurn(payload: {
     speaker_key: payload.speaker_key,
     speaker_name: payload.speaker_name,
     speaker_role: payload.speaker_role || '',
-    speaker_bio: payload.speaker_bio || '',
+    speaker_bio: enrichedSpeakerBio,
     topic: payload.topic || '',
     user_message: payload.user_message,
     user_name: payload.user_name || 'You',
     nostr_event_id: payload.nostr_event_id || '',
+    upstream_skill_url: loadedSkillUrl || payload.upstream_skill_url || '',
+    hf_model_id: payload.hf_model_id || '',
   };
   if (activeByok?.provider) body.provider = activeByok.provider;
   if (activeByok?.apiKey) body.api_key = activeByok.apiKey;
@@ -1014,6 +1089,10 @@ export async function sendChatTurn(payload: {
     return {
       ok: true,
       mode: 'backend',
+      executionSource: loadedSkillUrl ? 'github_skill' : 'backend',
+      loadedSkillUrl,
+      loadedSkillRepo,
+      loadedSkillChars,
       userMessage: obj.user_message as PersistedRoomMessage | undefined,
       replyMessage: obj.reply_message as PersistedRoomMessage | undefined,
       provider: typeof obj.provider === 'string' ? obj.provider : undefined,

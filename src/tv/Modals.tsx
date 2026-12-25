@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  customAgentToPlatformPerson,
+  deleteCustomExternalAgent,
+  fetchUpstreamAgentSkill,
+  formatCharsLabel,
+  readCustomExternalAgents,
+  saveCustomExternalAgent,
+  type CustomExternalAgent,
+  type ExternalAgentProtocol,
+  type FetchedUpstreamSkill,
+} from '../api/agentRuntime';
+import {
   DIRECT_PROVIDER_PRESETS,
   hasConfiguredDirectLlm,
   testDirectLlmConnection,
@@ -242,13 +253,26 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [permsSaving, setPermsSaving] = useState(false);
   const [permsUpdatedAt, setPermsUpdatedAt] = useState<string | null>(null);
 
-  // ---------------- Directory State ----------------
+  // ---------------- Directory & External Agent Import State ----------------
   const [dirCategory, setDirCategory] = useState<DirectoryCategory>('all');
   const [dirQuery, setDirQuery] = useState('');
   const [dirPeople, setDirPeople] = useState<PlatformPerson[]>([]);
   const [dirTotal, setDirTotal] = useState(corpusCount);
   const [dirLoading, setDirLoading] = useState(false);
   const [dirSource, setDirSource] = useState<'backend' | 'local'>('local');
+  const [customAgents, setCustomAgents] = useState<CustomExternalAgent[]>(() => readCustomExternalAgents());
+  const [connectFormOpen, setConnectFormOpen] = useState(false);
+  const [extKind, setExtKind] = useState<'external_endpoint' | 'github_skill' | 'hf_weights'>('external_endpoint');
+  const [extName, setExtName] = useState('');
+  const [extRole, setExtRole] = useState('');
+  const [extEndpointUrl, setExtEndpointUrl] = useState('');
+  const [extProtocol, setExtProtocol] = useState<ExternalAgentProtocol>('openai');
+  const [extApiKey, setExtApiKey] = useState('');
+  const [extModel, setExtModel] = useState('');
+  const [extSkillUrl, setExtSkillUrl] = useState('');
+  const [extHfModelId, setExtHfModelId] = useState('');
+  const [extBusy, setExtBusy] = useState(false);
+  const [previewSkillByKey, setPreviewSkillByKey] = useState<Record<string, FetchedUpstreamSkill | 'loading'>>({});
 
   useEffect(() => {
     setTwinInput(twinName);
@@ -327,11 +351,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       const q = dirQuery.trim().toLowerCase();
       const matchesQuery = (p: PlatformPerson) => {
         if (!q) return true;
-        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${p.githubRepo || ''}`
+        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${p.githubRepo || ''} ${p.hfModelId || ''} ${p.externalEndpointUrl || ''}`
           .toLowerCase()
           .includes(q);
       };
 
+      const customList = customAgents.map(customAgentToPlatformPerson).filter(matchesQuery);
       const legendList = LEGENDS.map(legendToPlatformPerson).filter(matchesQuery);
       const titanList = CONTEMPORARY_TITANS.map(legendToPlatformPerson).filter(matchesQuery);
       const localGithubAgents = GITHUB_OPEN_AGENTS.map(legendToPlatformPerson).filter(matchesQuery);
@@ -387,7 +412,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
         combined = [...legendList, ...titanList];
         totalCount = combined.length;
       } else if (dirCategory === 'github') {
-        combined = mergedGithub;
+        combined = [...customList, ...mergedGithub];
         totalCount = combined.length;
       } else if (dirCategory === 'founders') {
         combined = founderResults;
@@ -402,12 +427,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
             }
           }
         };
+        pushUnique(customList);
         pushUnique(legendList);
         pushUnique(titanList);
         pushUnique(mergedGithub);
         pushUnique(founderResults);
         totalCount =
-          founderBaseTotal + legendList.length + titanList.length + mergedGithub.length;
+          founderBaseTotal +
+          customList.length +
+          legendList.length +
+          titanList.length +
+          mergedGithub.length;
       }
 
       setDirPeople(combined);
@@ -419,7 +449,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [activeModal, dirCategory, dirQuery, corpusCount]);
+  }, [activeModal, dirCategory, dirQuery, corpusCount, customAgents]);
 
   useEffect(() => {
     if (!activeModal) return;
@@ -1859,32 +1889,235 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
             <div className="tv-modal-body">
               <div className="tv-stack">
-                <div className="tv-dir-filters" role="tablist" aria-label="Directory Category">
-                  {([
-                    ['all', 'All'],
-                    ['legends', 'Legends & Icons'],
-                    ['github', 'GitHub Agents'],
-                    ['founders', 'Founders'],
-                  ] as const).map(([catId, label]) => (
-                    <button
-                      key={catId}
-                      type="button"
-                      role="tab"
-                      aria-selected={dirCategory === catId}
-                      className={`tv-dir-filter-btn ${dirCategory === catId ? 'is-active' : ''}`}
-                      onClick={() => setDirCategory(catId)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="tv-row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <div className="tv-dir-filters" role="tablist" aria-label="Directory Category">
+                    {([
+                      ['all', 'All'],
+                      ['legends', 'Legends & Icons'],
+                      ['github', 'GitHub & External Agents'],
+                      ['founders', 'Founders'],
+                    ] as const).map(([catId, label]) => (
+                      <button
+                        key={catId}
+                        type="button"
+                        role="tab"
+                        aria-selected={dirCategory === catId}
+                        className={`tv-dir-filter-btn ${dirCategory === catId ? 'is-active' : ''}`}
+                        onClick={() => setDirCategory(catId)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={`tv-btn-ghost tv-btn-xs ${connectFormOpen ? 'is-pressed' : ''}`}
+                    onClick={() => setConnectFormOpen((o) => !o)}
+                  >
+                    <IconPlus size={12} />
+                    <span>{connectFormOpen ? 'Close Form' : 'Connect External Agent'}</span>
+                  </button>
                 </div>
+
+                {/* Connect External Agent Form (HTTP Endpoint / GitHub SKILL.md / HuggingFace Weights) */}
+                {connectFormOpen && (
+                  <form
+                    className="tv-card tv-stack tv-ext-agent-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const cleanName = extName.trim();
+                      if (!cleanName) {
+                        onToast('Enter a name for the external agent');
+                        return;
+                      }
+                      if (extKind === 'external_endpoint' && !extEndpointUrl.trim()) {
+                        onToast('Paste the running Agent HTTP Endpoint URL');
+                        return;
+                      }
+                      if (extKind === 'github_skill' && !extSkillUrl.trim()) {
+                        onToast('Paste a GitHub Raw SKILL.md / character.json URL');
+                        return;
+                      }
+                      if (extKind === 'hf_weights' && !extHfModelId.trim()) {
+                        onToast('Enter a HuggingFace Model ID (e.g. Weyaxi/Einstein-v6.1-Llama3-8B)');
+                        return;
+                      }
+                      setExtBusy(true);
+                      try {
+                        if (extKind === 'github_skill') {
+                          const probe = await fetchUpstreamAgentSkill(extSkillUrl.trim(), true);
+                          if (!probe.ok) {
+                            onToast(`Could not load GitHub skill: ${probe.error}`);
+                            return;
+                          }
+                          onToast(`Verified upstream skill (${formatCharsLabel(probe.rawChars)})`);
+                        }
+                        const saved = await saveCustomExternalAgent({
+                          name: cleanName,
+                          role: extRole.trim() || undefined,
+                          sourceKind: extKind,
+                          externalEndpointUrl: extKind === 'external_endpoint' ? extEndpointUrl.trim() : undefined,
+                          externalProtocol: extKind === 'external_endpoint' ? extProtocol : undefined,
+                          externalApiKey: extKind === 'external_endpoint' ? extApiKey.trim() : undefined,
+                          externalModel: extKind === 'external_endpoint' ? extModel.trim() : undefined,
+                          upstreamSkillUrl: extKind === 'github_skill' ? extSkillUrl.trim() : undefined,
+                          hfModelId: extKind === 'hf_weights' ? extHfModelId.trim() : undefined,
+                        });
+                        setCustomAgents(readCustomExternalAgents());
+                        setExtName('');
+                        setExtRole('');
+                        setExtEndpointUrl('');
+                        setExtApiKey('');
+                        setExtModel('');
+                        setExtSkillUrl('');
+                        setExtHfModelId('');
+                        setConnectFormOpen(false);
+                        onToast(`Connected external agent: ${saved.name}`);
+                      } finally {
+                        setExtBusy(false);
+                      }
+                    }}
+                  >
+                    <div className="tv-row-between">
+                      <div className="tv-eyebrow">Connect Running External Agent / Upstream Skill / HF Model</div>
+                    </div>
+
+                    <div className="tv-dir-filters" role="group" aria-label="External Agent Type">
+                      {([
+                        ['external_endpoint', 'HTTP Endpoint (OpenClaw / ElizaOS / OpenAI)'],
+                        ['github_skill', 'GitHub SKILL.md / character.json'],
+                        ['hf_weights', 'HuggingFace Model ID'],
+                      ] as const).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          className={`tv-dir-filter-btn ${extKind === k ? 'is-active' : ''}`}
+                          onClick={() => setExtKind(k)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="tv-grid-2">
+                      <label className="tv-field">
+                        <span>Agent Name</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          required
+                          placeholder="e.g. My OpenClaw Node / Buffett Skill"
+                          value={extName}
+                          onChange={(e) => setExtName(e.target.value)}
+                        />
+                      </label>
+                      <label className="tv-field">
+                        <span>Role / Domain (optional)</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          placeholder="e.g. Autonomous Research Agent"
+                          value={extRole}
+                          onChange={(e) => setExtRole(e.target.value)}
+                        />
+                      </label>
+                    </div>
+
+                    {extKind === 'external_endpoint' && (
+                      <>
+                        <div className="tv-grid-2">
+                          <label className="tv-field">
+                            <span>Running Agent Endpoint URL</span>
+                            <input
+                              type="url"
+                              className="tv-input"
+                              required
+                              placeholder="http://127.0.0.1:18789/v1 or https://agent.example.com"
+                              value={extEndpointUrl}
+                              onChange={(e) => setExtEndpointUrl(e.target.value)}
+                            />
+                          </label>
+                          <label className="tv-field">
+                            <span>Protocol</span>
+                            <select
+                              className="tv-input"
+                              value={extProtocol}
+                              onChange={(e) => setExtProtocol(e.target.value as ExternalAgentProtocol)}
+                            >
+                              <option value="openai">OpenAI-Compatible / OpenClaw Gateway</option>
+                              <option value="elizaos">ElizaOS REST (/&#123;agentId&#125;/message)</option>
+                              <option value="custom">Custom JSON HTTP POST</option>
+                            </select>
+                          </label>
+                        </div>
+                        <div className="tv-grid-2">
+                          <label className="tv-field">
+                            <span>Model / Agent ID (optional)</span>
+                            <input
+                              type="text"
+                              className="tv-input"
+                              placeholder="default / openclaw:main / agent-uuid"
+                              value={extModel}
+                              onChange={(e) => setExtModel(e.target.value)}
+                            />
+                          </label>
+                          <label className="tv-field">
+                            <span>Bearer Token (optional, browser-only)</span>
+                            <input
+                              type="password"
+                              className="tv-input"
+                              placeholder="Optional auth token"
+                              value={extApiKey}
+                              onChange={(e) => setExtApiKey(e.target.value)}
+                            />
+                          </label>
+                        </div>
+                      </>
+                    )}
+
+                    {extKind === 'github_skill' && (
+                      <label className="tv-field">
+                        <span>GitHub Raw URL (SKILL.md, AGENT.md, or ElizaOS character.json)</span>
+                        <input
+                          type="url"
+                          className="tv-input"
+                          required
+                          placeholder="https://raw.githubusercontent.com/owner/repo/main/SKILL.md"
+                          value={extSkillUrl}
+                          onChange={(e) => setExtSkillUrl(e.target.value)}
+                        />
+                      </label>
+                    )}
+
+                    {extKind === 'hf_weights' && (
+                      <label className="tv-field">
+                        <span>HuggingFace Trained Model ID</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          required
+                          placeholder="e.g. Weyaxi/Einstein-v6.1-Llama3-8B"
+                          value={extHfModelId}
+                          onChange={(e) => setExtHfModelId(e.target.value)}
+                        />
+                      </label>
+                    )}
+
+                    <div className="tv-row-end">
+                      <button type="submit" className="tv-btn-primary tv-btn-sm" disabled={extBusy}>
+                        <IconPlus size={12} />
+                        <span>{extBusy ? 'Verifying & Saving…' : 'Add to Directory'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="tv-search-wrap">
                   <IconSearch size={14} />
                   <input
                     type="text"
                     className="tv-search-input"
-                    placeholder="Search Legends, OpenClaw, Karpathy, Jobs, or 2,180 verified founders..."
+                    placeholder="Search GitHub SKILL.md agents, HF weights, OpenClaw, or 2,180 founders..."
                     value={dirQuery}
                     onChange={(e) => setDirQuery(e.target.value)}
                     autoFocus
@@ -1896,55 +2129,197 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   {dirPeople.length === 0 ? (
                     <div className="tv-empty-box">No profiles matched &ldquo;{dirQuery}&rdquo;.</div>
                   ) : (
-                    dirPeople.map((person) => (
-                      <div key={person.key} className="tv-dir-row">
-                        <div className="tv-dir-avatar">
-                          {person.avatarUrl ? (
-                            <img
-                              src={person.avatarUrl}
-                              alt={person.name}
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = 'none';
-                              }}
-                            />
-                          ) : null}
-                          <span>{initialsOf(person.name)}</span>
-                        </div>
-                        <div className="tv-dir-info">
-                          <div className="tv-dir-name">
-                            <strong>{person.name}</strong>
-                            <span>{person.org}</span>
-                            {person.githubRepo && person.githubUrl && (
-                              <a
-                                href={person.githubUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="tv-gh-badge"
-                                onClick={(e) => e.stopPropagation()}
-                                title={`Open github.com/${person.githubRepo}`}
+                    dirPeople.map((person) => {
+                      const isCustom = person.key.startsWith('agent:custom:');
+                      const customId = isCustom ? person.key.replace('agent:custom:', '') : '';
+                      const previewEntry = previewSkillByKey[person.key];
+                      const isGguf = Boolean(person.hfModelId && /gguf/i.test(person.hfModelId));
+                      return (
+                        <div key={person.key} className="tv-dir-row-wrap">
+                          <div className="tv-dir-row">
+                            <div className="tv-dir-avatar">
+                              {person.avatarUrl ? (
+                                <img
+                                  src={person.avatarUrl}
+                                  alt={person.name}
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                  }}
+                                />
+                              ) : null}
+                              <span>{initialsOf(person.name)}</span>
+                            </div>
+                            <div className="tv-dir-info">
+                              <div className="tv-dir-name">
+                                <strong>{person.name}</strong>
+                                <span>{person.org}</span>
+
+                                {/* Honest Authentic Source Badges */}
+                                {person.externalEndpointUrl && (
+                                  <span
+                                    className="tv-source-pill is-ext"
+                                    title={person.externalEndpointUrl}
+                                  >
+                                    External Endpoint · {person.externalProtocol || 'openai'}
+                                  </span>
+                                )}
+                                {person.upstreamSkillUrl && (
+                                  <a
+                                    href={person.upstreamSkillUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tv-source-pill is-skill"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`Live upstream skill: ${person.upstreamSkillUrl}`}
+                                  >
+                                    GitHub SKILL.md
+                                  </a>
+                                )}
+                                {person.hfModelId && person.hfUrl && (
+                                  <a
+                                    href={person.hfUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tv-source-pill is-hf"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`HuggingFace trained weights: ${person.hfModelId}`}
+                                  >
+                                    HF Weights · {person.hfModelId.split('/')[1] || person.hfModelId}
+                                  </a>
+                                )}
+                                {!person.upstreamSkillUrl &&
+                                  !person.hfModelId &&
+                                  !person.externalEndpointUrl &&
+                                  person.agentSourceKind === 'profile_only' && (
+                                    <span className="tv-source-pill is-profile">Profile</span>
+                                  )}
+                                {person.githubRepo && person.githubUrl && (
+                                  <a
+                                    href={person.githubUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tv-gh-badge"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`Open github.com/${person.githubRepo}`}
+                                  >
+                                    {person.starsLabel
+                                      ? `${person.starsLabel} · ${person.githubRepo}`
+                                      : person.githubRepo}
+                                  </a>
+                                )}
+                              </div>
+                              <div className="tv-dir-role">{person.role}</div>
+                              <div className="tv-dir-bio">{person.bio}</div>
+
+                              {/* Inline verification actions for upstream SKILL.md / Ollama GGUF */}
+                              {(person.upstreamSkillUrl || isGguf) && (
+                                <div className="tv-dir-source-actions">
+                                  {person.upstreamSkillUrl && (
+                                    <button
+                                      type="button"
+                                      className="tv-link-btn"
+                                      onClick={async () => {
+                                        if (previewEntry && previewEntry !== 'loading') {
+                                          setPreviewSkillByKey((prev) => {
+                                            const copy = { ...prev };
+                                            delete copy[person.key];
+                                            return copy;
+                                          });
+                                          return;
+                                        }
+                                        setPreviewSkillByKey((prev) => ({
+                                          ...prev,
+                                          [person.key]: 'loading',
+                                        }));
+                                        const fetched = await fetchUpstreamAgentSkill(
+                                          person.upstreamSkillUrl!,
+                                        );
+                                        setPreviewSkillByKey((prev) => ({
+                                          ...prev,
+                                          [person.key]: fetched,
+                                        }));
+                                      }}
+                                    >
+                                      {previewEntry === 'loading'
+                                        ? 'Fetching raw SKILL.md…'
+                                        : previewEntry
+                                          ? 'Hide SKILL.md source'
+                                          : 'Inspect live SKILL.md'}
+                                    </button>
+                                  )}
+                                  {isGguf && person.hfModelId && (
+                                    <button
+                                      type="button"
+                                      className="tv-link-btn"
+                                      onClick={() =>
+                                        copyText(
+                                          `ollama run hf.co/${person.hfModelId}`,
+                                          `Copied: ollama run hf.co/${person.hfModelId}`,
+                                        )
+                                      }
+                                    >
+                                      Copy ollama run hf.co/…
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <div className="tv-row-actions">
+                              {isCustom && (
+                                <button
+                                  type="button"
+                                  className="tv-icon-btn"
+                                  title="Remove imported agent"
+                                  onClick={() => {
+                                    setCustomAgents(deleteCustomExternalAgent(customId));
+                                    onToast(`Removed ${person.name}`);
+                                  }}
+                                >
+                                  <IconTrash size={12} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="tv-btn-ghost tv-btn-xs"
+                                onClick={() => {
+                                  onPullPersonIntoCall(person);
+                                  onClose();
+                                }}
                               >
-                                {person.starsLabel
-                                  ? `${person.starsLabel} · ${person.githubRepo}`
-                                  : person.githubRepo}
-                              </a>
-                            )}
+                                <IconPhone size={12} />
+                                <span>Call</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="tv-dir-role">{person.role}</div>
-                          <div className="tv-dir-bio">{person.bio}</div>
+
+                          {previewEntry && previewEntry !== 'loading' && (
+                            <div className="tv-skill-preview">
+                              {previewEntry.ok ? (
+                                <>
+                                  <div className="tv-row-between">
+                                    <span className="tv-caption">
+                                      Live from <code>{previewEntry.repoSlug}</code> ·{' '}
+                                      {formatCharsLabel(previewEntry.rawChars)} ({previewEntry.format})
+                                    </span>
+                                    <a
+                                      href={previewEntry.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="tv-link-subtle"
+                                    >
+                                      Raw file ↗
+                                    </a>
+                                  </div>
+                                  <pre>{previewEntry.preview}…</pre>
+                                </>
+                              ) : (
+                                <span className="tv-caption">Error: {previewEntry.error}</span>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          className="tv-btn-ghost tv-btn-xs"
-                          onClick={() => {
-                            onPullPersonIntoCall(person);
-                            onClose();
-                          }}
-                        >
-                          <IconPhone size={12} />
-                          <span>Call</span>
-                        </button>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>

@@ -12,6 +12,12 @@
  * Zero fabricated replies. Every error surfaces exact HTTP status and provider detail.
  */
 
+import {
+  callExternalAgentEndpoint,
+  extractGitHubRepoSlug,
+  fetchUpstreamAgentSkill,
+  type ExternalAgentProtocol,
+} from './agentRuntime';
 import type { ByokConfig } from './platform';
 
 export interface DirectHistoryTurn {
@@ -28,8 +34,15 @@ export interface DirectLlmTurnParams {
   topic?: string;
   userName?: string;
   userMessage: string;
+  roomId?: string;
   history?: DirectHistoryTurn[];
   trainingConclusions?: string[];
+  upstreamSkillUrl?: string;
+  hfModelId?: string;
+  externalEndpointUrl?: string;
+  externalProtocol?: ExternalAgentProtocol;
+  externalApiKey?: string;
+  externalModel?: string;
   timeoutMs?: number;
 }
 
@@ -42,6 +55,12 @@ export interface DirectLlmTurnResult {
   status?: number;
   code?: string;
   detail?: string;
+  executionSource?: 'external_endpoint' | 'github_skill' | 'hf_weights' | 'direct_api';
+  loadedSkillUrl?: string;
+  loadedSkillRepo?: string;
+  loadedSkillChars?: number;
+  externalAgentHost?: string;
+  hfModelId?: string;
 }
 
 export interface DirectLlmTestResult {
@@ -54,7 +73,7 @@ export interface DirectLlmTestResult {
 }
 
 export interface ProviderPreset {
-  id: 'openai' | 'openrouter' | 'deepseek' | 'anthropic' | 'gemini' | 'ollama';
+  id: 'openai' | 'openrouter' | 'deepseek' | 'anthropic' | 'gemini' | 'huggingface' | 'ollama';
   name: string;
   tagline: string;
   provider: Exclude<ByokConfig['provider'], ''>;
@@ -116,9 +135,19 @@ export const DIRECT_PROVIDER_PRESETS: ProviderPreset[] = [
     needsKey: true,
   },
   {
+    id: 'huggingface',
+    name: 'HuggingFace',
+    tagline: 'HF Inference Router · OSS',
+    provider: 'openai_compatible',
+    baseUrl: 'https://router.huggingface.co/v1',
+    model: 'meta-llama/Llama-3.1-8B-Instruct',
+    placeholder: 'hf_...',
+    needsKey: true,
+  },
+  {
     id: 'ollama',
     name: 'Local Ollama',
-    tagline: '127.0.0.1:11434 · Free',
+    tagline: '127.0.0.1:11434 · hf.co/*',
     provider: 'ollama',
     baseUrl: 'http://127.0.0.1:11434',
     model: 'llama3.2',
@@ -171,13 +200,28 @@ function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
-function buildDirectSystemPrompt(params: DirectLlmTurnParams): string {
-  const lines: string[] = [
-    `You are ${params.speakerName}${params.speakerRole ? ` (${params.speakerRole})` : ''} speaking live in an encrypted voice roundtable on LokaChat.`,
-  ];
-  if (params.speakerBio) {
-    lines.push(`Background & lens: ${params.speakerBio}`);
+function buildDirectSystemPrompt(
+  params: DirectLlmTurnParams,
+  upstreamSkillPrompt?: string,
+  upstreamRepoSlug?: string,
+): string {
+  const lines: string[] = [];
+
+  if (upstreamSkillPrompt) {
+    // Preserve real community-maintained upstream SKILL.md / AGENT.md / ElizaOS character.json verbatim!
+    lines.push(upstreamSkillPrompt);
+    lines.push(
+      `--- LIVE ROUNDTABLE CONTEXT (loaded verbatim from upstream ${upstreamRepoSlug || 'GitHub'}) ---`,
+    );
+  } else {
+    lines.push(
+      `You are ${params.speakerName}${params.speakerRole ? ` (${params.speakerRole})` : ''} speaking live in an encrypted voice roundtable on LokaChat.`,
+    );
+    if (params.speakerBio) {
+      lines.push(`Background & lens: ${params.speakerBio}`);
+    }
   }
+
   if (params.topic) {
     lines.push(`Current discussion topic: "${params.topic}".`);
   }
@@ -186,7 +230,7 @@ function buildDirectSystemPrompt(params: DirectLlmTurnParams): string {
     lines.push(`User's previously verified conclusions & twin memory:\n${recent}`);
   }
   lines.push(
-    'Style: Be sharp, concrete, first-principles, and conversational as in a live spoken voice call. Avoid filler greetings, markdown tables, or bullet dumps. Keep replies focused (2-4 crisp sentences) unless the user asks for deeper detail. Reply in the same language the user speaks.',
+    'Delivery constraint: Stay completely faithful to the persona/skill framework above while speaking concisely for a live voice discussion (2-4 crisp sentences unless deeper breakdown is requested). Reply in the same language the user speaks.',
   );
   return lines.join('\n\n');
 }
@@ -556,7 +600,78 @@ async function invokeDirectProvider(
 }
 
 export async function callDirectLlm(params: DirectLlmTurnParams): Promise<DirectLlmTurnResult> {
-  const systemPrompt = buildDirectSystemPrompt(params);
+  // Priority 1: If this agent has a live running External Agent HTTP endpoint, call it directly!
+  if (params.externalEndpointUrl && params.externalEndpointUrl.trim()) {
+    const extRes = await callExternalAgentEndpoint({
+      endpointUrl: params.externalEndpointUrl.trim(),
+      protocol: params.externalProtocol || 'openai',
+      apiKey: params.externalApiKey,
+      model: params.externalModel,
+      speakerName: params.speakerName,
+      topic: params.topic,
+      userName: params.userName,
+      userMessage: params.userMessage,
+      history: params.history,
+      roomId: params.roomId,
+      timeoutMs: params.timeoutMs,
+    });
+    return {
+      ok: extRes.ok,
+      content: extRes.content,
+      provider: `external:${extRes.protocol}`,
+      model: extRes.model,
+      latencyMs: extRes.latencyMs,
+      status: extRes.status,
+      code: extRes.code,
+      detail: extRes.detail,
+      executionSource: 'external_endpoint',
+      externalAgentHost: extRes.host,
+    };
+  }
+
+  // Priority 2: If this agent has a real upstream GitHub SKILL.md / AGENT.md / ElizaOS character.json,
+  // live-fetch its verbatim source from raw.githubusercontent.com before invoking the LLM!
+  let loadedSkillUrl: string | undefined;
+  let loadedSkillRepo: string | undefined;
+  let loadedSkillChars: number | undefined;
+  let upstreamPrompt: string | undefined;
+
+  if (params.upstreamSkillUrl && params.upstreamSkillUrl.trim()) {
+    const skill = await fetchUpstreamAgentSkill(params.upstreamSkillUrl.trim());
+    if (skill.ok && skill.systemPrompt) {
+      upstreamPrompt = skill.systemPrompt;
+      loadedSkillUrl = skill.url;
+      loadedSkillRepo = skill.repoSlug || extractGitHubRepoSlug(skill.url);
+      loadedSkillChars = skill.rawChars;
+    }
+  }
+
+  // Priority 3: If user configured HuggingFace Router and this agent has trained HF weights,
+  // route to the trained HF model when compatible (or annotate HF weights if user runs Ollama hf.co/*)
+  let effectiveByok = params.byok;
+  let usedHfWeights = false;
+  if (params.hfModelId && params.hfModelId.trim()) {
+    const cleanHf = params.hfModelId.trim();
+    const isHfRouter =
+      params.byok.provider === 'openai_compatible' &&
+      (params.byok.baseUrl || '').toLowerCase().includes('huggingface.co');
+    const isGguf = /gguf/i.test(cleanHf);
+    if (isHfRouter && !isGguf && params.byok.apiKey.trim()) {
+      // Try running the trained non-GGUF HuggingFace model directly on HF Inference Router
+      effectiveByok = { ...params.byok, model: cleanHf };
+      usedHfWeights = true;
+    } else if (
+      params.byok.provider === 'ollama' &&
+      isGguf &&
+      (!params.byok.model || params.byok.model === 'llama3.2')
+    ) {
+      // Ollama supports running GGUF directly via hf.co/<repo>
+      effectiveByok = { ...params.byok, model: `hf.co/${cleanHf}` };
+      usedHfWeights = true;
+    }
+  }
+
+  const systemPrompt = buildDirectSystemPrompt(params, upstreamPrompt, loadedSkillRepo);
   const recentHistory = (params.history || []).slice(-12);
   const messages: Array<{ role: 'user' | 'assistant'; content: string }> = recentHistory
     .filter((h) => h.content && h.content.trim().length > 0)
@@ -574,10 +689,33 @@ export async function callDirectLlm(params: DirectLlmTurnParams): Promise<Direct
     messages.push({ role: 'user', content: cleanUserMsg });
   }
 
-  return invokeDirectProvider(params.byok, systemPrompt, messages, {
+  let res = await invokeDirectProvider(effectiveByok, systemPrompt, messages, {
     maxTokens: 420,
     timeoutMs: params.timeoutMs ?? 45000,
   });
+
+  // If HF Router / Ollama couldn't serve that specific fine-tuned model directly, fall back cleanly
+  // to the user's configured default model while preserving any fetched GitHub SKILL.md!
+  if (!res.ok && usedHfWeights && effectiveByok.model !== params.byok.model) {
+    usedHfWeights = false;
+    res = await invokeDirectProvider(params.byok, systemPrompt, messages, {
+      maxTokens: 420,
+      timeoutMs: params.timeoutMs ?? 45000,
+    });
+  }
+
+  return {
+    ...res,
+    executionSource: loadedSkillUrl
+      ? 'github_skill'
+      : usedHfWeights
+        ? 'hf_weights'
+        : 'direct_api',
+    loadedSkillUrl,
+    loadedSkillRepo,
+    loadedSkillChars,
+    hfModelId: usedHfWeights ? params.hfModelId : undefined,
+  };
 }
 
 export async function testDirectLlmConnection(byok: ByokConfig): Promise<DirectLlmTestResult> {

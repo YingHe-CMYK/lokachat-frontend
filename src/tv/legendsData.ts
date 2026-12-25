@@ -6,6 +6,7 @@
  *  - Tier 3 (`github_agent`): 14 Top Open-Source GitHub AI Agents sorted by stars (OpenClaw ★396.8k → Open Deep Research ★12.7k)
  */
 
+import type { AgentSourceKind, ExternalAgentProtocol } from '../api/agentRuntime';
 import type { PlatformPerson } from '../api/platform';
 import type { IdeaItem } from './ideasData';
 
@@ -38,6 +39,14 @@ export interface LegendProfile {
   githubUrl?: string;
   githubStars?: number;
   starsLabel?: string;
+  agentSourceKind?: AgentSourceKind;
+  upstreamSkillUrl?: string;
+  hfModelId?: string;
+  hfUrl?: string;
+  externalEndpointUrl?: string;
+  externalProtocol?: ExternalAgentProtocol;
+  externalApiKey?: string;
+  externalModel?: string;
   voiceConfig: LegendVoiceConfig;
   openingInsight: (idea: IdeaItem) => string;
   respondToUser: (idea: IdeaItem, userText: string, twinName: string, trainedSnippet?: string) => string;
@@ -47,6 +56,7 @@ const ASSET_BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).e
 const legendPortrait = (slug: string) => `${ASSET_BASE}legend-portraits/${slug}.jpg`;
 const agentAvatar = (slug: string) => `${ASSET_BASE}agent-avatars/${slug}.jpg`;
 const ghUrl = (repo: string) => `https://github.com/${repo}`;
+const hfModelUrl = (modelId: string) => `https://huggingface.co/${modelId}`;
 
 export const LEGENDS: LegendProfile[] = [
   {
@@ -69,8 +79,9 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'hf_weights',
+    hfModelId: 'Weyaxi/Einstein-v6.1-Llama3-8B',
+    hfUrl: hfModelUrl('Weyaxi/Einstein-v6.1-Llama3-8B'),
     voiceConfig: {
       pitch: 0.97,
       rate: 0.97,
@@ -104,8 +115,7 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 0.99,
       rate: 1.0,
@@ -137,8 +147,7 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 1.02,
       rate: 0.98,
@@ -170,8 +179,13 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    agentSourceKind: 'github_skill',
     githubRepo: 'AskRoundtable/expert-skills',
     githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/AskRoundtable/expert-skills/main/skills/expert-feynman/SKILL.md',
+    hfModelId: 'prithivMLmods/Feynman-Grpo-Exp-GGUF',
+    hfUrl: hfModelUrl('prithivMLmods/Feynman-Grpo-Exp-GGUF'),
     voiceConfig: {
       pitch: 1.01,
       rate: 1.02,
@@ -203,8 +217,7 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 1.04,
       rate: 0.99,
@@ -236,8 +249,7 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 0.98,
       rate: 0.96,
@@ -272,8 +284,13 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'github_skill',
+    githubRepo: 'alchaincyf/elon-musk-skill',
+    githubUrl: ghUrl('alchaincyf/elon-musk-skill'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/alchaincyf/elon-musk-skill/main/SKILL.md',
+    hfModelId: 'mradermacher/Llama3-ElonMusk-v1-GGUF',
+    hfUrl: hfModelUrl('mradermacher/Llama3-ElonMusk-v1-GGUF'),
     voiceConfig: {
       pitch: 0.98,
       rate: 0.99,
@@ -305,8 +322,9 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 97,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'hf_weights',
+    hfModelId: 'BumBelDumBel/TRUMP',
+    hfUrl: hfModelUrl('BumBelDumBel/TRUMP'),
     voiceConfig: {
       pitch: 0.97,
       rate: 0.98,
@@ -338,8 +356,11 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
-    githubRepo: 'shubh24/elevator',
-    githubUrl: ghUrl('shubh24/elevator'),
+    agentSourceKind: 'github_skill',
+    githubRepo: 'alchaincyf/steve-jobs-skill',
+    githubUrl: ghUrl('alchaincyf/steve-jobs-skill'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/alchaincyf/steve-jobs-skill/main/SKILL.md',
     voiceConfig: {
       pitch: 0.99,
       rate: 0.98,
@@ -371,10 +392,13 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'virattt/ai-hedge-fund',
-    githubUrl: ghUrl('virattt/ai-hedge-fund'),
-    githubStars: 65300,
-    starsLabel: '★ 65.3k',
+    agentSourceKind: 'github_skill',
+    githubRepo: 'MrMaii/Warren-Buffett-Agent',
+    githubUrl: ghUrl('MrMaii/Warren-Buffett-Agent'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/MrMaii/Warren-Buffett-Agent/main/agent/AGENT.md',
+    hfModelId: 'shivaprasadks/Llama-3.2-3B-Buffett-Reasoning-v1-GGUF',
+    hfUrl: hfModelUrl('shivaprasadks/Llama-3.2-3B-Buffett-Reasoning-v1-GGUF'),
     voiceConfig: {
       pitch: 0.97,
       rate: 0.96,
@@ -406,10 +430,11 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'virattt/ai-hedge-fund',
-    githubUrl: ghUrl('virattt/ai-hedge-fund'),
-    githubStars: 65300,
-    starsLabel: '★ 65.3k',
+    agentSourceKind: 'github_skill',
+    githubRepo: 'alchaincyf/munger-skill',
+    githubUrl: ghUrl('alchaincyf/munger-skill'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/alchaincyf/munger-skill/main/SKILL.md',
     voiceConfig: {
       pitch: 0.97,
       rate: 0.96,
@@ -441,8 +466,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 0.99,
       rate: 1.0,
@@ -474,8 +498,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'AskRoundtable/expert-skills',
-    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    agentSourceKind: 'profile_only',
     voiceConfig: {
       pitch: 1.0,
       rate: 1.01,
@@ -507,6 +530,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    agentSourceKind: 'open_source_repo',
     githubRepo: 'karpathy/autoresearch',
     githubUrl: ghUrl('karpathy/autoresearch'),
     githubStars: 102900,
@@ -542,8 +566,13 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
-    githubRepo: 'The-Pocket/PocketFlow-Tutorial-AI-Paul-Graham',
-    githubUrl: ghUrl('The-Pocket/PocketFlow-Tutorial-AI-Paul-Graham'),
+    agentSourceKind: 'github_skill',
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/AskRoundtable/expert-skills/main/skills/expert-graham/SKILL.md',
+    hfModelId: 'dhruvsangani/Meta-Llma-3.2-3B-Instruct-Paul-Graham-GGUF',
+    hfUrl: hfModelUrl('dhruvsangani/Meta-Llma-3.2-3B-Instruct-Paul-Graham-GGUF'),
     voiceConfig: {
       pitch: 0.99,
       rate: 0.99,
@@ -575,8 +604,11 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    agentSourceKind: 'github_skill',
     githubRepo: 'AskRoundtable/expert-skills',
     githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/AskRoundtable/expert-skills/main/skills/expert-naval/SKILL.md',
     voiceConfig: {
       pitch: 0.98,
       rate: 0.97,
@@ -609,6 +641,7 @@ interface OpenAgentSeed {
   rate: number;
   openFocus: string;
   replyAngle: string;
+  upstreamSkillUrl?: string;
 }
 
 const OPEN_AGENT_SEEDS: OpenAgentSeed[] = [
@@ -683,6 +716,8 @@ const OPEN_AGENT_SEEDS: OpenAgentSeed[] = [
     rate: 1.0,
     openFocus: 'splitting the mission into three crisp specialist roles with explicit handoff artifacts',
     replyAngle: 'spinning up a dedicated specialist agent brief so nothing falls between the cracks',
+    upstreamSkillUrl:
+      'https://raw.githubusercontent.com/msitarzewski/agency-agents/main/engineering/engineering-frontend-developer.md',
   },
   {
     id: 'browseruse',
@@ -970,6 +1005,8 @@ export const GITHUB_OPEN_AGENTS: LegendProfile[] = OPEN_AGENT_SEEDS.map((s) => (
   githubUrl: ghUrl(s.githubRepo),
   githubStars: s.githubStars,
   starsLabel: s.starsLabel,
+  agentSourceKind: s.upstreamSkillUrl ? 'github_skill' : 'open_source_repo',
+  upstreamSkillUrl: s.upstreamSkillUrl,
   voiceConfig: {
     pitch: s.pitch,
     rate: s.rate,
@@ -1079,6 +1116,14 @@ export function legendToPlatformPerson(legend: LegendProfile): PlatformPerson {
     githubUrl: legend.githubUrl,
     starsLabel: legend.starsLabel,
     agentTier: legend.tier,
+    agentSourceKind: legend.agentSourceKind,
+    upstreamSkillUrl: legend.upstreamSkillUrl,
+    hfModelId: legend.hfModelId,
+    hfUrl: legend.hfUrl,
+    externalEndpointUrl: legend.externalEndpointUrl,
+    externalProtocol: legend.externalProtocol,
+    externalApiKey: legend.externalApiKey,
+    externalModel: legend.externalModel,
     fromBackend: false,
   };
 }

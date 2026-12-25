@@ -1,4 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  extractGitHubRepoSlug,
+  fetchUpstreamAgentSkill,
+  formatCharsLabel,
+  type FetchedUpstreamSkill,
+} from '../api/agentRuntime';
 import { hasConfiguredDirectLlm } from '../api/directLlm';
 import {
   acceptCall,
@@ -119,6 +125,12 @@ interface CallMessage {
   model?: string;
   latencyMs?: number;
   mode?: 'backend' | 'direct_api';
+  executionSource?: 'external_endpoint' | 'github_skill' | 'hf_weights' | 'backend' | 'direct_api';
+  loadedSkillUrl?: string;
+  loadedSkillRepo?: string;
+  loadedSkillChars?: number;
+  externalAgentHost?: string;
+  hfModelId?: string;
 }
 
 interface DispatchInviteState {
@@ -334,6 +346,7 @@ export const TvClientApp: React.FC = () => {
   const [activeRoomId, setActiveRoomId] = useState<string>('room:studio-main');
   const [worldManifestHash, setWorldManifestHash] = useState<string>('');
   const [worldModelSummary, setWorldModelSummary] = useState<WorldModelSummary | null>(null);
+  const [roomLoadedSkills, setRoomLoadedSkills] = useState<Record<string, FetchedUpstreamSkill>>({});
   const [callParticipants, setCallParticipants] = useState<PlatformPerson[]>([]);
   const [callMessages, setCallMessages] = useState<CallMessage[]>([]);
   const [callInput, setCallInput] = useState('');
@@ -915,8 +928,27 @@ export const TvClientApp: React.FC = () => {
       setHangupSummary(null);
       setWorldManifestHash('');
       setWorldModelSummary(null);
+      setRoomLoadedSkills({});
       savedCallMessageIdsRef.current = new Set();
       setScreenState('call');
+
+      // Pre-fetch real upstream GitHub SKILL.md / AGENT.md / ElizaOS character.json for participants in parallel
+      const skillTargets = participants.filter((p) => Boolean(p.upstreamSkillUrl));
+      if (skillTargets.length > 0) {
+        void Promise.all(
+          skillTargets.map(async (p) => {
+            const fetched = await fetchUpstreamAgentSkill(p.upstreamSkillUrl!);
+            return [p.key, fetched] as const;
+          }),
+        ).then((entries) => {
+          if (callSessionEpochRef.current !== epoch) return;
+          const nextMap: Record<string, FetchedUpstreamSkill> = {};
+          for (const [k, f] of entries) {
+            if (f.ok) nextMap[k] = f;
+          }
+          setRoomLoadedSkills(nextMap);
+        });
+      }
 
       // 1. Real SQLite room creation + native W(q,t) World Model compilation
       const roomRes = await createRoom({
@@ -1078,6 +1110,12 @@ export const TvClientApp: React.FC = () => {
           byok: readByokConfig(),
           history: recentHistory,
           training_conclusions: trainingConclusions,
+          upstream_skill_url: responder?.upstreamSkillUrl,
+          hf_model_id: responder?.hfModelId,
+          external_endpoint_url: responder?.externalEndpointUrl,
+          external_protocol: responder?.externalProtocol,
+          external_api_key: responder?.externalApiKey,
+          external_model: responder?.externalModel,
         });
 
         if (callSessionEpochRef.current !== epoch) return;
@@ -1087,7 +1125,7 @@ export const TvClientApp: React.FC = () => {
             code: res.code || 'LLM_NOT_CONFIGURED',
             detail:
               res.detail ||
-              'No live LLM connected — Add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / Local Ollama) to start.',
+              'No live LLM connected — Add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / HuggingFace / Ollama) to start.',
             lastUserText: text,
           });
           return;
@@ -1117,6 +1155,12 @@ export const TvClientApp: React.FC = () => {
           model: res.model,
           latencyMs: res.latencyMs,
           mode: res.mode,
+          executionSource: res.executionSource,
+          loadedSkillUrl: res.loadedSkillUrl,
+          loadedSkillRepo: res.loadedSkillRepo,
+          loadedSkillChars: res.loadedSkillChars,
+          externalAgentHost: res.externalAgentHost,
+          hfModelId: res.hfModelId,
         };
         setCallMessages((prev) => [...prev, replyMsg]);
 
@@ -2318,6 +2362,59 @@ export const TvClientApp: React.FC = () => {
                       </span>
                     )}
 
+                    {/* Authentic Upstream Agent Provenance Pill (GitHub SKILL.md / External Endpoint / HF Weights) */}
+                    {(() => {
+                      const extPeer = callParticipants.find((p) => Boolean(p.externalEndpointUrl));
+                      if (extPeer?.externalEndpointUrl) {
+                        let host = extPeer.externalEndpointUrl;
+                        try {
+                          host = new URL(extPeer.externalEndpointUrl).host;
+                        } catch {
+                          // keep raw
+                        }
+                        return (
+                          <span
+                            className="tv-source-pill is-ext"
+                            title={`Direct external agent endpoint: ${extPeer.externalEndpointUrl}`}
+                          >
+                            External Agent · {host}
+                          </span>
+                        );
+                      }
+                      const skillPeer = callParticipants.find((p) => Boolean(p.upstreamSkillUrl));
+                      if (skillPeer?.upstreamSkillUrl) {
+                        const loaded = roomLoadedSkills[skillPeer.key];
+                        const slug = loaded?.repoSlug || extractGitHubRepoSlug(skillPeer.upstreamSkillUrl);
+                        return (
+                          <a
+                            href={skillPeer.upstreamSkillUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tv-source-pill is-skill"
+                            title={`Loaded live from ${skillPeer.upstreamSkillUrl}`}
+                          >
+                            Source: {slug}
+                            {loaded?.ok ? ` (${formatCharsLabel(loaded.rawChars)} live)` : ' (fetching…)'}
+                          </a>
+                        );
+                      }
+                      const hfPeer = callParticipants.find((p) => Boolean(p.hfModelId));
+                      if (hfPeer?.hfModelId) {
+                        return (
+                          <a
+                            href={hfPeer.hfUrl || `https://huggingface.co/${hfPeer.hfModelId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tv-source-pill is-hf"
+                            title={`HuggingFace trained weights: ${hfPeer.hfModelId}`}
+                          >
+                            HF Weights · {hfPeer.hfModelId}
+                          </a>
+                        );
+                      }
+                      return null;
+                    })()}
+
                     {/* Real WebRTC Signaling State Pill */}
                     {webrtcLabel && (
                       <span
@@ -2513,6 +2610,30 @@ export const TvClientApp: React.FC = () => {
                             <strong>{latestMessage.senderName}</strong>
                             <span>·</span>
                             <span>{latestMessage.senderRole}</span>
+                            {latestMessage.loadedSkillRepo && (
+                              <a
+                                href={latestMessage.loadedSkillUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="tv-source-pill is-skill"
+                                title={`Executed verbatim from ${latestMessage.loadedSkillUrl}`}
+                              >
+                                Source: {latestMessage.loadedSkillRepo}
+                                {latestMessage.loadedSkillChars
+                                  ? ` (${formatCharsLabel(latestMessage.loadedSkillChars)} live)`
+                                  : ''}
+                              </a>
+                            )}
+                            {latestMessage.externalAgentHost && (
+                              <span className="tv-source-pill is-ext">
+                                External Agent · {latestMessage.externalAgentHost}
+                              </span>
+                            )}
+                            {latestMessage.hfModelId && (
+                              <span className="tv-source-pill is-hf">
+                                HF Weights · {latestMessage.hfModelId}
+                              </span>
+                            )}
                             {latestMessage.provider && latestMessage.model && (
                               <span className="tv-msg-model-tag">
                                 {latestMessage.mode === 'direct_api' ? 'Direct API' : latestMessage.provider} ·{' '}
@@ -2555,6 +2676,29 @@ export const TvClientApp: React.FC = () => {
                               <strong>{msg.senderName}</strong>
                               <span>{msg.senderRole}</span>
                               <span className="tv-msg-time">{msg.timestamp}</span>
+                              {msg.loadedSkillRepo && (
+                                <a
+                                  href={msg.loadedSkillUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="tv-source-pill is-skill"
+                                >
+                                  Source: {msg.loadedSkillRepo}
+                                  {msg.loadedSkillChars
+                                    ? ` (${formatCharsLabel(msg.loadedSkillChars)} live)`
+                                    : ''}
+                                </a>
+                              )}
+                              {msg.externalAgentHost && (
+                                <span className="tv-source-pill is-ext">
+                                  External Agent · {msg.externalAgentHost}
+                                </span>
+                              )}
+                              {msg.hfModelId && (
+                                <span className="tv-source-pill is-hf">
+                                  HF Weights · {msg.hfModelId}
+                                </span>
+                              )}
                               {msg.provider && msg.model && (
                                 <span className="tv-msg-model-tag">
                                   {msg.mode === 'direct_api' ? 'Direct API' : msg.provider} · {msg.model}
