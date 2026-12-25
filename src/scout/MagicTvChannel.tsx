@@ -56,12 +56,10 @@ export default function MagicTvChannel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Dynamic expert drawer & summon
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [summonInput, setSummonInput] = useState("");
   const [summoning, setSummoning] = useState(false);
 
-  // Live Voice Call Mode (default OFF so it's never noisy on page load)
   const [voiceCallOn, setVoiceCallOn] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -70,12 +68,11 @@ export default function MagicTvChannel({
   const speechRecRef = useRef<SpeechRecLike | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
-  const activeExperts = useMemo(
-    () => experts.filter((e) => activeIds.includes(e.id)),
-    [experts, activeIds],
-  );
+  const activeExperts = useMemo(() => {
+    const picked = experts.filter((e) => activeIds.includes(e.id));
+    return picked.length > 0 ? picked : experts.slice(0, 3);
+  }, [experts, activeIds]);
 
-  // Split 9 topics cleanly across 3 calm danmaku tracks
   const tracks = useMemo(() => {
     const t: TvTopic[][] = [[], [], []];
     topics.forEach((item, idx) => t[idx % 3].push(item));
@@ -127,8 +124,13 @@ export default function MagicTvChannel({
       .then((res) => {
         if (!alive) return;
         setChannel(res);
-        setExperts(res.experts || []);
-        setActiveIds(res.default_active_ids || (res.experts || []).slice(0, 3).map((e) => e.id));
+        const list = res.experts || [];
+        setExperts(list);
+        const defIds =
+          res.default_active_ids?.length
+            ? res.default_active_ids
+            : list.slice(0, 3).map((e) => e.id);
+        setActiveIds(defIds);
         setTopics(res.topics || []);
         if (res.topics?.length) {
           const first = res.topics[0];
@@ -151,7 +153,6 @@ export default function MagicTvChannel({
   const triggerRoundtable = useCallback(
     async (topicText: string, userMsg = "", resetTranscript = false) => {
       const cleanTopic = (topicText || currentTopic || tr("当前核心业务拆解", "Core strategy breakdown")).trim();
-      // Instant Barge-in: cancel in-flight speech & request immediately
       stopSpeechNow();
       abortRef.current?.abort();
       const ctrl = new AbortController();
@@ -168,7 +169,7 @@ export default function MagicTvChannel({
           id: `u_${Date.now()}`,
           isUser: true,
           speaker_id: "owner",
-          speaker_name: tr("我（插话）", "You (Live)"),
+          speaker_name: tr("我", "You"),
           speaker_role: tr("主持人", "Host"),
           initials: "ME",
           accent: "#18344c",
@@ -212,7 +213,6 @@ export default function MagicTvChannel({
     [activeExperts, api, currentTopic, speakTurnsSequentially, stopSpeechNow, transcript],
   );
 
-  // Live Voice Call hands-free SpeechRecognition + instant Barge-in
   const toggleVoiceCall = () => {
     if (voiceCallOn) {
       setVoiceCallOn(false);
@@ -235,7 +235,6 @@ export default function MagicTvChannel({
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (ev) => {
-        // Barge-in: the moment user starts speaking, stop current TTS immediately!
         stopSpeechNow();
         let finalTxt = "";
         for (let i = 0; i < ev.results.length; i++) {
@@ -260,7 +259,7 @@ export default function MagicTvChannel({
       if (prev.includes(id)) {
         return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
       }
-      return [...prev, id].slice(-3); // Keep stage crisp (Twin + up to 3 experts)
+      return [...prev, id].slice(-3);
     });
   };
 
@@ -291,32 +290,29 @@ export default function MagicTvChannel({
   };
 
   return (
-    <div className="tv-stage-wrap">
-      {/* ── Top 3-Track Calm Personalized Topic Stream ── */}
-      <section className="tv-stream-bar">
-        <div className="tv-stream-head">
+    <div className="tv-studio-page">
+      {/* ── Calm Ambient Topic Stream (Soft-edge marquee, no boxy clutter) ── */}
+      <section className="tv-stream-band">
+        <div className="tv-band-head">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span className="wb-dot" />
-            <strong style={{ fontSize: 13.5 }}>
-              {tr("常驻频道 · 为你定制", "Living Channel · Tailored to your 15D Sea")}
-            </strong>
-            {channel && (
-              <span className="wb-agent-tag">
-                {tr(channel.domain_label_zh, channel.domain_label_en)} · {channel.memory_count} {tr("条记忆", "memories")}
-              </span>
-            )}
+            <span style={{ fontSize: 13, fontWeight: 600, color: "#1d3145" }}>
+              {channel
+                ? `${tr(channel.domain_label_zh, channel.domain_label_en)} · ${tr("为你生成的频道议题", "Tailored Topics")}`
+                : tr("常驻频道", "Living Channel")}
+            </span>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="wb-btn-sm" onClick={() => setDanmakuPaused((p) => !p)}>
-              {danmakuPaused ? tr("▶ 恢复滚动", "▶ Resume") : tr("⏸ 暂停话题流", "⏸ Pause")}
+            <button type="button" className="tv-ghost-btn" onClick={() => setDanmakuPaused((p) => !p)}>
+              {danmakuPaused ? tr("▶ 恢复滚动", "▶ Resume") : tr("⏸ 暂停", "⏸ Pause")}
             </button>
-            <button type="button" className="wb-btn-sm is-primary" onClick={() => setDrawerOpen((v) => !v)}>
-              + {tr("切换 / 召唤专家", "Experts & Summon")} ({activeExperts.length})
+            <button type="button" className="tv-ghost-btn is-solid" onClick={() => setDrawerOpen((v) => !v)}>
+              + {tr("切换 / 召唤专家", "Experts")} ({activeExperts.length})
             </button>
           </div>
         </div>
 
-        <div className={`tv-danmaku-tracks ${danmakuPaused ? "is-paused" : ""}`}>
+        <div className={`tv-danmaku-tracks tv-fade-edges ${danmakuPaused ? "is-paused" : ""}`}>
           {tracks.map((row, rIdx) => (
             <div key={rIdx} className={`tv-track tv-track-${rIdx}`}>
               <div className="tv-track-inner">
@@ -340,15 +336,15 @@ export default function MagicTvChannel({
         </div>
       </section>
 
-      {/* ── Dynamic Expert Roster & Custom Summon Drawer ── */}
+      {/* ── Expert Roster & Dynamic Summon Drawer ── */}
       {drawerOpen && (
         <section className="tv-drawer-card">
           <div className="wb-card-head" style={{ marginBottom: 10 }}>
             <span className="wb-card-title">
-              👥 {tr("根据你 15D 识海匹配的专属智囊团（最多同时上台 3 位 + 你的分身）", "Domain Experts matched to your 15D Memory (up to 3 on stage + your Twin)")}
+              {tr("为你匹配的专属智囊团（最多选 3 位与你的分身同台）", "Matched Specialists (pick up to 3 alongside your Twin)")}
             </span>
-            <button type="button" className="wb-btn-sm" onClick={() => setDrawerOpen(false)}>
-              {tr("收起", "Done")}
+            <button type="button" className="tv-ghost-btn" onClick={() => setDrawerOpen(false)}>
+              {tr("完成", "Done")}
             </button>
           </div>
 
@@ -358,16 +354,16 @@ export default function MagicTvChannel({
               value={summonInput}
               onChange={(e) => setSummonInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void handleSummon()}
-              placeholder={tr("动态召唤任意新专家，例如：美国 SEC 合规律师 / DePIN 矿池运营官…", "Summon any specialist on the fly, e.g. US SEC Crypto Counsel / GPU Cluster Lead…")}
+              placeholder={tr("输入任意想召唤的新专家，例如：美国 SEC 合规律师 / DePIN 矿池运营官…", "Summon any specialist, e.g. US SEC Counsel / GPU Cluster Lead…")}
             />
             <button type="button" className="wb-send-btn" disabled={summoning || !summonInput.trim()} onClick={() => void handleSummon()}>
-              {summoning ? tr("生成中…", "Summoning…") : tr("+ 召唤入场", "+ Summon")}
+              {summoning ? tr("生成中…", "Summoning…") : tr("+ 召唤", "+ Summon")}
             </button>
           </div>
 
           <div className="tv-expert-grid">
             {experts.map((ex) => {
-              const onStage = activeIds.includes(ex.id);
+              const onStage = activeExperts.some((a) => a.id === ex.id);
               return (
                 <button
                   key={ex.id}
@@ -375,16 +371,15 @@ export default function MagicTvChannel({
                   className={`tv-expert-pick ${onStage ? "is-on" : ""}`}
                   onClick={() => handleToggleExpert(ex.id)}
                 >
-                  <span className="tv-seat-avatar" style={{ background: ex.accent }}>{ex.initials}</span>
-                  <div style={{ textAlign: "left", minWidth: 0 }}>
-                    <strong style={{ fontSize: 13, display: "block" }}>{tr(ex.name_zh, ex.name_en)}</strong>
+                  <span className="tv-seat-avatar" translate="no" style={{ background: ex.accent }}>
+                    {ex.initials}
+                  </span>
+                  <div style={{ textAlign: "left", minWidth: 0, flex: 1 }}>
+                    <strong style={{ fontSize: 13, color: "#142230", display: "block" }}>{tr(ex.name_zh, ex.name_en)}</strong>
                     <small style={{ fontSize: 11.5, color: "#5c7084", display: "block" }}>{ex.domain}</small>
-                    <small style={{ fontSize: 11, color: "#74879a", display: "block", marginTop: 2 }}>
-                      {tr(ex.lens_zh, ex.lens_en)}
-                    </small>
                   </div>
                   <span className="wb-sim-chip" style={onStage ? undefined : { background: "#eef3f8", color: "#5c7084" }}>
-                    {onStage ? tr("在台 ✓", "On stage") : tr("上台", "Invite")}
+                    {onStage ? tr("在台 ✓", "Active") : tr("上台", "Add")}
                   </span>
                 </button>
               );
@@ -393,116 +388,112 @@ export default function MagicTvChannel({
         </section>
       )}
 
-      {/* ── Main Stage: On-Stage Seats (Your 1:1 Twin + 3 Tailored Experts) ── */}
-      <section className="tv-seats-row">
-        <button
-          type="button"
-          className={`tv-seat-card is-twin ${speakingId === "twin" ? "is-speaking" : ""}`}
-          onClick={onOpenTwinModal}
-          title={tr("点击查看 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
-        >
-          <img src="/twin-mascot.webp" alt={twinName} className="tv-seat-img" />
-          <div style={{ textAlign: "left" }}>
-            <strong style={{ fontSize: 13.5, display: "block" }}>{twinName}</strong>
-            <small style={{ fontSize: 11.5, color: "#166a47", fontWeight: 600 }}>
-              {tr("你的 1:1 分身", "Your 1:1 Twin")} · {similarityPct}%
-            </small>
-          </div>
-        </button>
-
-        {activeExperts.map((ex) => (
-          <div
-            key={ex.id}
-            className={`tv-seat-card ${speakingId === ex.id ? "is-speaking" : ""}`}
+      {/* ── Unified Main Stage Card: On-Stage Seats + Live Roundtable + Voice Call Bar ── */}
+      <section className="tv-main-stage">
+        <div className="tv-stage-seats">
+          <button
+            type="button"
+            className={`tv-seat-card is-twin ${speakingId === "twin" ? "is-speaking" : ""}`}
+            onClick={onOpenTwinModal}
+            title={tr("点击查看 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
           >
-            <span className="tv-seat-avatar" style={{ background: ex.accent }}>{ex.initials}</span>
-            <div style={{ textAlign: "left", minWidth: 0 }}>
-              <strong style={{ fontSize: 13, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {tr(ex.name_zh, ex.name_en)}
-              </strong>
-              <small style={{ fontSize: 11.5, color: "#5c7084", display: "block" }}>{ex.domain}</small>
+            <img src="/twin-mascot.webp" alt={twinName} className="tv-seat-img" />
+            <div className="tv-seat-text">
+              <strong>{twinName}</strong>
+              <small className="is-green">
+                {tr("我的 1:1 分身", "My 1:1 Twin")} · {similarityPct}%
+              </small>
             </div>
-          </div>
-        ))}
-      </section>
+          </button>
 
-      {/* ── Live Roundtable Feed ── */}
-      <section className="tv-feed-card">
-        <div className="wb-card-head" style={{ marginBottom: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="wb-agent-tag">{tr("当前议题", "On Air")}</span>
-            <strong style={{ fontSize: 14.5 }}>{currentTopic || tr("点上方任意话题，或在下方直接开口提问", "Pick any topic above or speak below")}</strong>
+          {activeExperts.map((ex) => (
+            <div key={ex.id} className={`tv-seat-card ${speakingId === ex.id ? "is-speaking" : ""}`}>
+              <span className="tv-seat-avatar" translate="no" style={{ background: ex.accent }}>
+                {ex.initials}
+              </span>
+              <div className="tv-seat-text">
+                <strong>{tr(ex.name_zh, ex.name_en)}</strong>
+                <small>{ex.domain}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="tv-topic-banner">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+            <span className="tv-live-pill">{tr("当前议题", "Topic")}</span>
+            <strong className="tv-topic-title">
+              {currentTopic || tr("选择上方任意话题，或在下方直接开口讨论", "Pick a topic above or start speaking below")}
+            </strong>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
             {!transcript.length && currentTopic && (
-              <button type="button" className="wb-btn-sm is-primary" disabled={busy} onClick={() => void triggerRoundtable(currentTopic, "", true)}>
-                ▶ {tr("开始本场圆桌", "Start Roundtable")}
+              <button type="button" className="wb-send-btn" disabled={busy} onClick={() => void triggerRoundtable(currentTopic, "", true)}>
+                ▶ {tr("开始讨论", "Start")}
               </button>
             )}
             {findQuery && (
               <button type="button" className="wb-btn-sm is-green" onClick={() => onFindPeople(findQuery)}>
-                🔍 {tr("去 Find People 找这类真人 →", "Find Real Humans →")}
+                🔍 {tr("去找这类真人 →", "Find Humans →")}
               </button>
             )}
           </div>
         </div>
 
         {error && (
-          <div style={{ padding: "8px 12px", borderRadius: 10, background: "#fff5f5", color: "#9b2c2c", fontSize: 12.5, marginBottom: 10 }}>
+          <div style={{ padding: "8px 12px", borderRadius: 10, background: "#fff5f5", color: "#9b2c2c", fontSize: 12.5 }}>
             {error}
           </div>
         )}
 
         <div className="tv-transcript-list">
           {transcript.length === 0 && !busy ? (
-            <div style={{ padding: "28px 12px", textAlign: "center", color: "#60758a", fontSize: 13.5 }}>
+            <div className="tv-empty-hint">
               {tr(
-                "点击顶部任意议题，或在下方直接输入/语音插话——你的 1:1 分身会结合 15D 识海先表态，随后在场专家给出真实交锋与反驳。",
-                "Click any topic above or type/speak below — your 1:1 Twin speaks first from your 15D Memory Sea, followed by real specialist pushback.",
+                "点击「开始讨论」或在下方输入/开启语音——你的 1:1 分身会先基于你的 15D 识海表态，随后在场专家给出直接交锋与建议。",
+                "Click Start or speak below — your 1:1 Twin leads from your 15D Memory Sea, followed by concrete pushback from the active specialists.",
               )}
             </div>
           ) : (
             transcript.map((item) => (
               <div key={item.id} className={`tv-turn-row ${item.isUser ? "is-user" : ""}`}>
-                <span className="tv-seat-avatar" style={{ background: item.accent, width: 32, height: 32, fontSize: 11.5 }}>
+                <span className="tv-seat-avatar" translate="no" style={{ background: item.accent, width: 32, height: 32, fontSize: 11.5 }}>
                   {item.initials}
                 </span>
                 <div className="tv-turn-body">
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-                    <strong style={{ fontSize: 13 }}>{item.speaker_name}</strong>
+                    <strong style={{ fontSize: 13, color: "#142230" }}>{item.speaker_name}</strong>
                     <span style={{ fontSize: 11.5, color: "#687d92" }}>{item.speaker_role}</span>
                   </div>
-                  <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "#1c2d3e" }}>{item.text}</p>
+                  <p style={{ margin: 0, fontSize: 13.8, lineHeight: 1.6, color: "#1c2d3e" }}>{item.text}</p>
                 </div>
               </div>
             ))
           )}
           {busy && (
             <div style={{ padding: "8px 12px", fontSize: 12.5, color: "#5c7084" }}>
-              {tr("分身与在场专家正在结合你的 15D 识海实时讨论…", "Your Twin & specialists are deliberating with your 15D Memory Sea…")}
+              {tr("分身与在场专家正在结合你的 15D 识海实时讨论…", "Your Twin & specialists are deliberating…")}
             </div>
           )}
           <div ref={transcriptEndRef} />
         </div>
 
-        {/* ── Live Interruption & Voice Call Bar ── */}
         <div className="tv-call-bar">
           <button
             type="button"
             className={`wb-btn-sm ${voiceCallOn ? "is-green" : ""}`}
             onClick={toggleVoiceCall}
-            title={tr("开启后自动语音播报，你一开口立刻打断", "Enable live voice mode with instant barge-in interrupt")}
           >
             {voiceCallOn
               ? listening
-                ? tr("🎙 通话中（开口即打断）", "🎙 Live Call (Speak to interrupt)")
-                : tr("🔊 语音播报已开", "🔊 Voice On")
-              : tr("📞 开启语音频道", "📞 Voice Call")}
+                ? tr("🎙 通话中（开口即打断）", "🎙 Live Call")
+                : tr("🔊 语音已开", "🔊 Voice On")
+              : tr("📞 语音频道", "📞 Voice")}
           </button>
 
           {speakingId && (
             <button type="button" className="wb-btn-sm" onClick={stopSpeechNow}>
-              ✋ {tr("立刻打断", "Interrupt")}
+              ✋ {tr("打断", "Interrupt")}
             </button>
           )}
 
@@ -511,11 +502,11 @@ export default function MagicTvChannel({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSend()}
-            placeholder={tr("随时插话改变讨论方向（按回车立即打断并切入）…", "Interrupt live at any time to steer the roundtable…")}
+            placeholder={tr("随时插话改变讨论方向（按回车立即切入）…", "Interrupt live to steer the discussion…")}
           />
 
           <button type="button" className="wb-send-btn" disabled={busy || !input.trim()} onClick={handleSend}>
-            {tr("插话 →", "Speak →")}
+            {tr("发送 →", "Send →")}
           </button>
         </div>
       </section>

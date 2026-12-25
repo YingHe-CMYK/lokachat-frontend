@@ -583,59 +583,48 @@ export default function TwinWorkbench({
     </div>
   );
 
+  const showSidebar = mode === "chat" && !onboardingOpen;
+
   return (
     <div className="wb-shell">
-      <div className="wb-layout">
-        {/* ── Clean Left Sidebar: Brand + New Chat + Chat History ONLY ── */}
-        <aside className="wb-sidebar">
-          <div className="wb-sidebar-head">
-            <strong style={{ fontSize: 15, color: "#142230" }}>LokaChat</strong>
-            <button
-              type="button"
-              className="wb-btn-sm is-primary"
-              onClick={() => {
-                const newSid = `s_${Date.now().toString(36)}`;
-                setMode("chat");
-                setActiveSessionId(newSid);
-                setChatMessages([]);
-              }}
-            >
-              + {tr("新对话", "New Chat")}
-            </button>
-          </div>
-
-          <div className="wb-sidebar-scroll">
-            {/* Real Historical Chat Sessions */}
-            <div>
-              <div className="wb-rail-section-title">{tr("历史对话记录", "Chat History")}</div>
-              {sessions.length === 0 ? (
-                <button
-                  type="button"
-                  className={`wb-rail-btn ${mode === "chat" ? "is-active" : ""}`}
-                  onClick={() => setMode("chat")}
-                >
-                  <span className="wb-rail-btn-label">💬 {tr("分身主对话", "Main chat")}</span>
-                </button>
-              ) : (
-                sessions.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`wb-rail-btn ${mode === "chat" && activeSessionId === s.id ? "is-active" : ""}`}
-                    onClick={() => {
-                      setMode("chat");
-                      setActiveSessionId(s.id);
-                      void loadChatSession(twinId, s.id);
-                    }}
-                  >
-                    <span className="wb-rail-btn-label">💬 {s.title || tr("主对话", "Main chat")}</span>
-                  </button>
-                ))
-              )}
+      {/* ── Ultra-clean Global Top Bar: ONLY 2 Primary Views (Channel | My Twin) ── */}
+      {!loading && !onboardingOpen && (
+        <header className="wb-global-bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <strong style={{ fontSize: 15.5, letterSpacing: "-0.02em", color: "#142230" }}>LokaChat</strong>
+            <div className="wb-mode-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "tv"}
+                className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
+                onClick={() => setMode("tv")}
+              >
+                📺 {tr("频道", "Channel")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode !== "tv"}
+                className={`wb-mode-tab ${mode !== "tv" ? "is-active" : ""}`}
+                onClick={() => setMode("chat")}
+              >
+                💬 {tr("我的分身", "My Twin")}
+              </button>
             </div>
           </div>
 
-          <div className="wb-sidebar-foot">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className="wb-nora-pill"
+              onClick={() => setTwinModalOpen(true)}
+              title={tr("打开 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
+            >
+              <span className="wb-dot" />
+              <span>{twinName}</span>
+              <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
+            </button>
             <LangSwitch />
             {onLogout && (
               <button type="button" className="wb-btn-sm" onClick={onLogout}>
@@ -643,63 +632,64 @@ export default function TwinWorkbench({
               </button>
             )}
           </div>
-        </aside>
+        </header>
+      )}
 
-        {/* ── Right Main Workspace Pane ── */}
-        <div className={`wb-workspace ${mode === "lokaworld" || mode === "people" ? "is-embed" : ""}`}>
-          {!loading && !onboardingOpen && (
-            <div className="wb-mode-nav">
-              <div className="wb-mode-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "tv"}
-                  className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
-                  onClick={() => setMode("tv")}
-                >
-                  📺 {tr("频道", "Channel")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "chat"}
-                  className={`wb-mode-tab ${mode === "chat" ? "is-active" : ""}`}
-                  onClick={() => setMode("chat")}
-                >
-                  💬 {tr("分身对话", "Twin Chat")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "people"}
-                  className={`wb-mode-tab ${mode === "people" ? "is-active" : ""}`}
-                  onClick={() => setMode("people")}
-                >
-                  🔍 Find People
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "lokaworld"}
-                  className={`wb-mode-tab ${mode === "lokaworld" ? "is-active" : ""}`}
-                  onClick={() => setMode("lokaworld")}
-                >
-                  🌍 LokaWorld
-                </button>
-              </div>
-
+      <div className="wb-layout wb-layout-under-bar">
+        {/* ── Left Sidebar ONLY shown in "My Twin" chat mode (never clutters Channel or LokaWorld!) ── */}
+        {showSidebar && (
+          <aside className="wb-sidebar wb-sidebar-slim">
+            <div className="wb-sidebar-head">
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b" }}>
+                {tr("历史对话", "Conversations")}
+              </span>
               <button
                 type="button"
-                className="wb-nora-pill"
-                onClick={() => setTwinModalOpen(true)}
-                title={tr("打开 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
+                className="wb-btn-sm is-primary"
+                onClick={() => {
+                  const newSid = `s_${Date.now().toString(36)}`;
+                  setMode("chat");
+                  setActiveSessionId(newSid);
+                  setChatMessages([]);
+                }}
               >
-                <span className="wb-dot" />
-                <span>{twinName}</span>
-                <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
+                + {tr("新对话", "New")}
               </button>
             </div>
-          )}
+
+            <div className="wb-sidebar-scroll">
+              <div>
+                {sessions.length === 0 ? (
+                  <button
+                    type="button"
+                    className="wb-rail-btn is-active"
+                    onClick={() => setMode("chat")}
+                  >
+                    <span className="wb-rail-btn-label">💬 {tr("分身主对话", "Main chat")}</span>
+                  </button>
+                ) : (
+                  sessions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`wb-rail-btn ${activeSessionId === s.id ? "is-active" : ""}`}
+                      onClick={() => {
+                        setMode("chat");
+                        setActiveSessionId(s.id);
+                        void loadChatSession(twinId, s.id);
+                      }}
+                    >
+                      <span className="wb-rail-btn-label">💬 {s.title || tr("主对话", "Main chat")}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </aside>
+        )}
+
+        {/* ── Right Main Workspace Pane ── */}
+        <div className={`wb-workspace wb-workspace-under-bar ${mode === "lokaworld" || mode === "people" ? "is-embed" : ""}`}>
           {lockedToast && (
             <div
               style={{
@@ -833,29 +823,33 @@ export default function TwinWorkbench({
               }}
             />
           ) : mode === "lokaworld" ? (
-            /* ── Nested LokaWorld (Docked cleanly inside right pane alongside sidebar!) ── */
-            <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
-              <div className="wb-embed-bar">
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span className="wb-dot" />
-                  <strong>LokaWorld</strong>
-                  <span style={{ color: "#60758a", fontSize: 12 }}>{LOKAWORLD_URL}</span>
+            /* ── Full-bleed LokaWorld Embed (minimal floating strip, no left sidebar) ── */
+            <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", background: "#0b111b" }}>
+              <div
+                className="wb-embed-bar"
+                style={{
+                  minHeight: 38,
+                  padding: "4px 16px",
+                  background: "rgba(255,255,255,0.96)",
+                  borderBottom: "1px solid #e6edf5",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
+                    ← {tr("返回我的分身", "Back to My Twin")}
+                  </button>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#142230" }}>LokaWorld</span>
+                  {oauthGrants.some((g) => g.client_id === "lokaworld") && (
+                    <span className="wb-agent-tag">{tr("分身已授权 ✓", "Twin authorized ✓")}</span>
+                  )}
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span className="wb-agent-tag">
-                    {oauthGrants.some((g) => g.client_id === "lokaworld")
-                      ? tr("分身已授权 ✓", "Twin authorized ✓")
-                      : tr("开放接口已就绪", "Open API ready")}
-                  </span>
-                  <button type="button" className="wb-btn-sm" onClick={() => setLwKey((k) => k + 1)}>
-                    ↻ {tr("刷新", "Reload")}
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <button type="button" className="wb-btn-sm" onClick={() => setLwKey((k) => k + 1)} title={tr("刷新", "Reload")}>
+                    ↻
                   </button>
                   <a href={LOKAWORLD_URL} target="_blank" rel="noopener noreferrer" className="wb-btn-sm" style={{ textDecoration: "none" }}>
-                    {tr("新标签打开 ↗", "Open ↗")}
+                    {tr("独立窗口打开 ↗", "Open ↗")}
                   </a>
-                  <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
-                    ← {tr("回对话", "Back")}
-                  </button>
                 </div>
               </div>
               <iframe
@@ -863,6 +857,7 @@ export default function TwinWorkbench({
                 src={LOKAWORLD_URL}
                 title="LokaWorld"
                 className="wb-embed-iframe"
+                style={{ flex: 1, width: "100%", border: "none", display: "block" }}
                 allow="clipboard-read; clipboard-write; microphone"
               />
             </div>
