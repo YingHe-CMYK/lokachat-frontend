@@ -1,6 +1,7 @@
 import ExperienceIdentity from "./ExperienceIdentity";
 import TwinScreen from "./twin/TwinScreen";
 import Workspace from "./board/Board";
+import TvClientApp from "./tv/TvClientApp";
 import React, { useEffect, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivyProvider, usePrivy, useCreateWallet } from "@privy-io/react-auth";
@@ -443,5 +444,13 @@ function Bootstrap() {
 createRoot(document.getElementById("root")!).render(
   // /twin is the twin backend end to end and needs no account: the twin service authenticates
   // the gateway, not the person, so there is nothing for Privy to do here yet.
-  location.pathname === "/twin" ? <TwinScreen /> : new URLSearchParams(location.search).has("identity") ? <ExperienceIdentity /> : location.pathname === "/design" ? <div className="h5-phone"><Workspace /></div> : <Bootstrap />,
+  location.pathname === "/twin"
+    ? <TwinScreen />
+    : new URLSearchParams(location.search).has("identity")
+      ? <ExperienceIdentity />
+      : location.pathname === "/design"
+        ? <div className="h5-phone"><Workspace /></div>
+        : location.pathname === "/account"
+          ? <Bootstrap />
+          : <TvClientApp />,
 );

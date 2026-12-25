@@ -1,0 +1,18 @@
+{
+  "name": "LokaChat",
+  "short_name": "LokaChat",
+  "description": "Monochrome desktop AI studio for cross-disciplinary breakthroughs, verified builder matching, and Nostr E2EE voice roundtables.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F6F8",
+  "theme_color": "#F5F6F8",
+  "orientation": "landscape-primary",
+  "icons": [
+    {
+      "src": "/brand/loka-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

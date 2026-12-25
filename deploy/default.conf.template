@@ -17,6 +17,28 @@ server {
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
 
+    # Loka Platform API (people search, Nostr E2EE events, and SSE incoming call signaling).
+    location /api/platform/ {
+        proxy_pass http://host.docker.internal:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding off;
+    }
+
+    # Real founder portraits served by Loka Platform static store.
+    location ^~ /portraits/ {
+        proxy_pass http://host.docker.internal:8000/portraits/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        expires 7d;
+        add_header Cache-Control "public";
+    }
+
     # The trailing slash on proxy_pass is what strips /api/twin from the path.
     location /api/twin/ {
         proxy_pass http://host.docker.internal:8100/;
@@ -50,7 +72,7 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    location ~* \.(js|css|woff2?|png|jpg|jpeg|svg|ico)$ {
+    location ~* \.(js|css|woff2?|png|jpg|jpeg|svg|ico|webmanifest)$ {
         expires 7d;
         add_header Cache-Control "public";
     }
