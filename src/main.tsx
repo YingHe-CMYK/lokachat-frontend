@@ -2,6 +2,7 @@ import ExperienceIdentity from "./ExperienceIdentity";
 import TwinScreen from "./twin/TwinScreen";
 import Workspace from "./board/Board";
 import TvClientApp from "./tv/TvClientApp";
+import { PrivyStudioBridge } from "./tv/PrivyStudioBridge";
 import React, { useEffect, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivyProvider, usePrivy, useCreateWallet } from "@privy-io/react-auth";
@@ -463,5 +464,9 @@ createRoot(document.getElementById("root")!).render(
         ? <div className="h5-phone"><Workspace /></div>
         : location.pathname === "/account"
           ? <Bootstrap />
-          : <TvClientApp />,
+          : (
+              <PrivyStudioBridge>
+                <TvClientApp />
+              </PrivyStudioBridge>
+            ),
 );

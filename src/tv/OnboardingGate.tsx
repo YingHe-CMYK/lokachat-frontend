@@ -1,4 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import {
+  hasAccountBackendConfigured,
+  saveAccountCompanion,
+  saveAccountUsername,
+  syncPrivyIdentityToPlatform,
+} from '../api/accountBridge';
 import { DIRECT_PROVIDER_PRESETS } from '../api/directLlm';
 import {
   checkHealth,
@@ -17,10 +23,12 @@ import {
   IconLock,
   IconMail,
   IconRefresh,
+  IconShield,
   IconSpark,
   LokaBrandMark,
 } from './Icons';
 import { ParticleOrb } from './ParticleOrb';
+import { usePrivyBridge } from './PrivyStudioBridge';
 
 export const JOURNEY_STORAGE_KEY = 'loka.web.journey.v1';
 
@@ -32,6 +40,8 @@ export interface LokaJourneyProfile {
   twinId?: string;
   sessionToken?: string;
   nostrNpub?: string;
+  walletAddress?: string;
+  privyUserId?: string;
   identityMode?: 'platform' | 'privy' | 'standalone';
   onboardedAt?: number;
 }
@@ -53,6 +63,8 @@ export function readJourneyProfile(): LokaJourneyProfile | null {
         twinId: typeof parsed.twinId === 'string' ? parsed.twinId : undefined,
         sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
         nostrNpub: typeof parsed.nostrNpub === 'string' ? parsed.nostrNpub : undefined,
+        walletAddress: typeof parsed.walletAddress === 'string' ? parsed.walletAddress : undefined,
+        privyUserId: typeof parsed.privyUserId === 'string' ? parsed.privyUserId : undefined,
         identityMode:
           parsed.identityMode === 'privy'
             ? 'privy'
@@ -146,6 +158,13 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [quickPresetId, setQuickPresetId] = useState<string>('openai');
   const [quickApiKey, setQuickApiKey] = useState<string>(() => readByokConfig().apiKey);
 
+  const privy = usePrivyBridge();
+  const [acctConnectOpen, setAcctConnectOpen] = useState(false);
+  const [acctUrlInput, setAcctUrlInput] = useState<string>(() => privy.accountServerUrl);
+  const [acctPrivyIdInput, setAcctPrivyIdInput] = useState<string>(() => privy.privyAppIdOverride);
+  const [acctConnecting, setAcctConnecting] = useState(false);
+  const [acctConnectMsg, setAcctConnectMsg] = useState('');
+
   // Verified session data carried into Step 2
   const [verifiedAccount, setVerifiedAccount] = useState<{
     accountId: string;
@@ -153,7 +172,9 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     username?: string;
     sessionToken?: string;
     nostrNpub?: string;
-    identityMode?: 'platform' | 'standalone';
+    walletAddress?: string;
+    privyUserId?: string;
+    identityMode?: 'platform' | 'standalone' | 'privy';
   } | null>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -166,7 +187,14 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             username: parsed.username,
             sessionToken: parsed.sessionToken,
             nostrNpub: parsed.nostrNpub,
-            identityMode: parsed.identityMode === 'standalone' ? 'standalone' : 'platform',
+            walletAddress: parsed.walletAddress,
+            privyUserId: parsed.privyUserId,
+            identityMode:
+              parsed.identityMode === 'privy'
+                ? 'privy'
+                : parsed.identityMode === 'standalone'
+                  ? 'standalone'
+                  : 'platform',
           };
         }
       }
@@ -210,6 +238,44 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       alive = false;
     };
   }, [isStaticHostedStandalone]);
+
+  // React cleanly when Privy completes authentication & hydration (:8780 + embedded wallet + platform sync)
+  useEffect(() => {
+    const hydrated = privy.privyHydratedProfile;
+    if (!hydrated) return;
+
+    if (hydrated.twinName && hydrated.twinName.trim()) {
+      const completeProfile: LokaJourneyProfile = {
+        accountId: hydrated.accountId,
+        email: hydrated.email,
+        username: hydrated.username,
+        name: hydrated.twinName.trim(),
+        twinId: hydrated.twinId || `twin_${hydrated.accountId}`,
+        sessionToken: hydrated.sessionToken,
+        nostrNpub: hydrated.nostrNpub,
+        walletAddress: hydrated.walletAddress,
+        privyUserId: hydrated.privyUserId,
+        identityMode: 'privy',
+        onboardedAt: Date.now(),
+      };
+      writeJourneyProfile(completeProfile);
+      onComplete(completeProfile);
+      return;
+    }
+
+    // Companion / Twin not yet named -> land cleanly on Step 2 ("Name your 1:1 Twin")!
+    setVerifiedAccount({
+      accountId: hydrated.accountId,
+      email: hydrated.email || '',
+      username: hydrated.username,
+      sessionToken: hydrated.sessionToken,
+      nostrNpub: hydrated.nostrNpub,
+      walletAddress: hydrated.walletAddress,
+      privyUserId: hydrated.privyUserId,
+      identityMode: 'privy',
+    });
+    setStep(2);
+  }, [onComplete, privy.privyHydratedProfile]);
 
   const handleStartStandalone = async () => {
     setBusy(true);
@@ -382,6 +448,64 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       const id = nostrClient.getIdentity();
       const nostrPubkey = id.pubkeyHex;
 
+      // Unified Privy flow: sync Twin name to :8780 Account Backend (/api/me & /api/companion)
+      // + loka-platform (/api/v1/auth/privy-sync) + local LokaJourneyProfile!
+      if (verifiedAccount.identityMode === 'privy') {
+        const privyToken = await privy.getPrivyToken();
+        const resolvedUsername =
+          verifiedAccount.username ||
+          (verifiedAccount.email ? verifiedAccount.email.split('@')[0] : cleanName.toLowerCase());
+        let resolvedTwinId = `twin_${verifiedAccount.accountId}`;
+        let resolvedAccountId = verifiedAccount.accountId;
+        let resolvedSessionToken = verifiedAccount.sessionToken;
+
+        if (privyToken && hasAccountBackendConfigured()) {
+          try {
+            await saveAccountUsername(privyToken, resolvedUsername);
+          } catch {
+            // username may already be set on :8780
+          }
+          try {
+            const comp = await saveAccountCompanion(privyToken, cleanName);
+            if (comp.companion?.ai_id) resolvedTwinId = comp.companion.ai_id;
+          } catch {
+            // :8780 optional when using direct Privy App ID override
+          }
+        }
+
+        const platformSync = await syncPrivyIdentityToPlatform({
+          privy_user_id: verifiedAccount.privyUserId || verifiedAccount.accountId,
+          email: verifiedAccount.email || undefined,
+          wallet_address: verifiedAccount.walletAddress || privy.privyWalletAddress || undefined,
+          username: resolvedUsername,
+          twin_name: cleanName,
+          nostr_npub: id.npub,
+          access_token: privyToken || undefined,
+        });
+        if (platformSync.ok) {
+          if (platformSync.accountId) resolvedAccountId = platformSync.accountId;
+          if (platformSync.sessionToken) resolvedSessionToken = platformSync.sessionToken;
+          if (platformSync.twinId) resolvedTwinId = platformSync.twinId;
+        }
+
+        const finalProfile: LokaJourneyProfile = {
+          accountId: resolvedAccountId,
+          email: verifiedAccount.email || undefined,
+          username: resolvedUsername,
+          name: cleanName,
+          twinId: resolvedTwinId,
+          sessionToken: resolvedSessionToken,
+          nostrNpub: id.npub,
+          walletAddress: verifiedAccount.walletAddress || privy.privyWalletAddress || undefined,
+          privyUserId: verifiedAccount.privyUserId || privy.privyUserId || undefined,
+          identityMode: 'privy',
+          onboardedAt: Date.now(),
+        };
+        writeJourneyProfile(finalProfile);
+        onComplete(finalProfile);
+        return;
+      }
+
       if (verifiedAccount.identityMode === 'standalone' || backendOnline === false) {
         const finalProfile: LokaJourneyProfile = {
           accountId: verifiedAccount.accountId,
@@ -466,24 +590,61 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           </div>
         </div>
 
-        {/* ==================== STEP 01: STANDALONE OR SERVER SIGN IN ==================== */}
+        {/* ==================== STEP 01: PRIVY / SERVER / STANDALONE SIGN IN ==================== */}
         {step === 1 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
               <div className="tv-eyebrow">
-                {backendOnline === false
-                  ? 'Step 01 · Standalone Mode (Local Nostr Identity)'
-                  : 'Step 01 · Sign In or Start Standalone'}
+                {privy.privyConfigured
+                  ? 'Step 01 · Email & Embedded Wallet (Privy)'
+                  : backendOnline === false
+                    ? 'Step 01 · Standalone Mode (Local Nostr Identity)'
+                    : 'Step 01 · Sign In or Start Standalone'}
               </div>
               <h1>Claim your encrypted workspace.</h1>
               <p>
-                {backendOnline === false
-                  ? 'Run 100% standalone with a local WebCrypto Nostr identity + your own LLM API key. No backend server required.'
-                  : 'Sign in with email for SQLite server sync, or launch immediately in standalone mode with your own API key.'}
+                {privy.privyConfigured
+                  ? 'Sign in with your email to initialize your Privy embedded wallet, Account Backend sync, and 1:1 AI Twin.'
+                  : backendOnline === false
+                    ? 'Run 100% standalone with a local secp256k1 Nostr identity + your own LLM API key. No backend server required.'
+                    : 'Sign in with email for SQLite server sync, or launch immediately in standalone mode with your own API key.'}
               </p>
             </div>
 
-            {backendOnline === false ? (
+            {privy.privyConfigured ? (
+              <div className="tv-stack">
+                <button
+                  type="button"
+                  className="tv-btn-primary tv-btn-lg tv-btn-full"
+                  disabled={!privy.privyReady || privy.privySyncing || busy}
+                  onClick={() => privy.loginWithPrivy()}
+                >
+                  <IconShield size={14} />
+                  <span>
+                    {privy.privySyncing
+                      ? 'Syncing Privy Wallet & Twin…'
+                      : !privy.privyReady
+                        ? 'Initializing Privy…'
+                        : 'Sign in with Email & Embedded Wallet (Privy)'}
+                  </span>
+                  <IconArrowRight size={14} />
+                </button>
+
+                <div className="tv-onboard-divider">
+                  <span>or run standalone without account</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="tv-btn-ghost tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={13} />
+                  <span>Start Standalone (Local Nostr Identity)</span>
+                </button>
+              </div>
+            ) : backendOnline === false ? (
               <div className="tv-stack">
                 <label className="tv-field">
                   <span>Display name or email (optional)</span>
@@ -509,7 +670,73 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 </button>
 
                 <div className="tv-onboard-dev-notice">
-                  Local Nostr Identity · Standalone — keys stay on your device; connect any LLM API key inside <strong>Models &amp; API</strong>.
+                  Local BIP-340 Nostr Identity · Standalone — keys stay on your device; connect any LLM API key inside <strong>Models &amp; API</strong>.
+                </div>
+
+                {/* Subtle collapsible connector for :8780 Account Server / Privy App ID */}
+                <div className="tv-onboard-quick-api">
+                  <button
+                    type="button"
+                    className="tv-link-btn"
+                    onClick={() => {
+                      setAcctConnectOpen((o) => !o);
+                      setAcctConnectMsg('');
+                    }}
+                  >
+                    {acctConnectOpen
+                      ? 'Hide Account Server (:8780 / Privy)'
+                      : 'Connect Account Server (:8780 / Privy)'}
+                  </button>
+                  {acctConnectOpen && (
+                    <div className="tv-stack" style={{ marginTop: 8 }}>
+                      <label className="tv-field">
+                        <span>Account Server URL (:8780)</span>
+                        <input
+                          type="url"
+                          className="tv-input"
+                          placeholder="http://127.0.0.1:8780 or https://account.yourdomain.com"
+                          value={acctUrlInput}
+                          onChange={(e) => setAcctUrlInput(e.target.value)}
+                        />
+                      </label>
+                      <label className="tv-field">
+                        <span>Or Direct Privy App ID (optional)</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          placeholder="cl... (optional override)"
+                          value={acctPrivyIdInput}
+                          onChange={(e) => setAcctPrivyIdInput(e.target.value)}
+                        />
+                      </label>
+                      {acctConnectMsg && <div className="tv-caption">{acctConnectMsg}</div>}
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-sm"
+                        disabled={acctConnecting || (!acctUrlInput.trim() && !acctPrivyIdInput.trim())}
+                        onClick={async () => {
+                          setAcctConnecting(true);
+                          setAcctConnectMsg('');
+                          try {
+                            const ok = await privy.reconnectAccountServer(
+                              acctUrlInput.trim(),
+                              acctPrivyIdInput.trim(),
+                            );
+                            setAcctConnectMsg(
+                              ok
+                                ? 'Connected — Privy Email & Embedded Wallet ready!'
+                                : 'Could not load /api/config (check server URL or CORS).',
+                            );
+                          } finally {
+                            setAcctConnecting(false);
+                          }
+                        }}
+                      >
+                        <IconShield size={12} />
+                        <span>{acctConnecting ? 'Connecting…' : 'Connect'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : !codeSent ? (
@@ -691,9 +918,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   </span>
                 </div>
                 <div className="tv-twin-plate-sub">
-                  {verifiedAccount?.identityMode === 'standalone'
-                    ? `Local Nostr Identity · Standalone (${verifiedAccount.nostrNpub?.slice(0, 14) || verifiedAccount.accountId}…)`
-                    : `Owned by ${verifiedAccount?.email || email} · Persisted to SQLite`}
+                  {verifiedAccount?.identityMode === 'privy'
+                    ? `Privy Embedded Wallet${verifiedAccount.walletAddress ? ` · ${verifiedAccount.walletAddress.slice(0, 6)}…${verifiedAccount.walletAddress.slice(-4)}` : ''} · ${verifiedAccount.email || 'Verified'}`
+                    : verifiedAccount?.identityMode === 'standalone'
+                      ? `Local Nostr Identity · Standalone (${verifiedAccount.nostrNpub?.slice(0, 14) || verifiedAccount.accountId}…)`
+                      : `Owned by ${verifiedAccount?.email || email} · Persisted to SQLite`}
                 </div>
               </div>
             </div>

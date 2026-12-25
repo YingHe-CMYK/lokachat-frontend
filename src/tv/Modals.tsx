@@ -48,6 +48,7 @@ import {
   LEGENDS,
   legendToPlatformPerson,
 } from './legendsData';
+import { usePrivyBridge } from './PrivyStudioBridge';
 import {
   IconBook,
   IconCheck,
@@ -80,6 +81,8 @@ interface StudioModalsProps {
   twinName: string;
   userEmail?: string;
   accountId?: string;
+  walletAddress?: string;
+  identityMode?: 'platform' | 'privy' | 'standalone';
   sealedCount?: number;
   onRenameTwin: (nextName: string) => void;
   onSignOutSetup?: () => void;
@@ -202,6 +205,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   twinName,
   userEmail,
   accountId,
+  walletAddress,
+  identityMode,
   sealedCount = 0,
   onRenameTwin,
   onSignOutSetup,
@@ -216,6 +221,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   onByokUpdated,
   onToast,
 }) => {
+  const privy = usePrivyBridge();
   // ---------------- Nostr E2EE State ----------------
   const [nostrTab, setNostrTab] = useState<'stream' | 'relays' | 'api'>('stream');
   const [identity, setIdentity] = useState<NostrIdentitySnapshot>(() => nostrClient.getIdentity());
@@ -234,6 +240,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [testResult, setTestResult] = useState<DirectLlmTestResult | null>(null);
   const [serverUrlInput, setServerUrlInput] = useState<string>(() => readServerUrl());
   const [serverPanelOpen, setServerPanelOpen] = useState(false);
+  const [accountServerInput, setAccountServerInput] = useState<string>(() => privy.accountServerUrl);
+  const [privyOverrideInput, setPrivyOverrideInput] = useState<string>(() => privy.privyAppIdOverride);
+  const [savingAccountServer, setSavingAccountServer] = useState(false);
 
   // ---------------- Personal Twin Center State (SQLite or Standalone SHA-256) ----------------
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialSourcesTab);
@@ -1415,9 +1424,37 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <div className="tv-eyebrow">Account &amp; Cryptographic Identity</div>
                     <div className="tv-kv-grid">
                       <div className="tv-kv-row">
+                        <span>Identity Mode</span>
+                        <strong>
+                          {identityMode === 'privy'
+                            ? 'Privy Embedded Wallet'
+                            : identityMode === 'standalone'
+                              ? 'Standalone BIP-340 Nostr'
+                              : 'Loka Server Session'}
+                        </strong>
+                      </div>
+                      <div className="tv-kv-row">
                         <span>Registered Email</span>
                         <strong>{userEmail || 'Not set'}</strong>
                       </div>
+                      {walletAddress && (
+                        <div className="tv-kv-row">
+                          <span>Embedded Wallet</span>
+                          <div className="tv-kv-copy-wrap">
+                            <code>
+                              {walletAddress.slice(0, 6)}…{walletAddress.slice(-4)}
+                            </code>
+                            <button
+                              type="button"
+                              className="tv-btn-ghost tv-btn-xs"
+                              onClick={() => copyText(walletAddress, 'Copied embedded wallet address')}
+                            >
+                              <IconCopy size={11} />
+                              <span>Copy</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <div className="tv-kv-row">
                         <span>Account ID</span>
                         <code>{accountId || 'unassigned'}</code>
@@ -1835,6 +1872,79 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         </div>
                       );
                     })}
+                  </div>
+
+                  {/* Account Server (:8780 / Privy) & Optional Loka Backend Server Config */}
+                  <div className="tv-card tv-stack" style={{ marginTop: 8 }}>
+                    <div className="tv-row-between">
+                      <div className="tv-eyebrow">Account Server (:8780 / Privy) &amp; Backend Sync</div>
+                      <span className={privy.privyConfigured ? 'tv-verified-pill' : 'tv-mono-pill'}>
+                        {privy.privyConfigured ? 'Privy Active' : 'Standalone Mode'}
+                      </span>
+                    </div>
+                    <div className="tv-grid-2">
+                      <label className="tv-field">
+                        <span>Account Server URL (:8780)</span>
+                        <input
+                          type="url"
+                          className="tv-input"
+                          placeholder="http://127.0.0.1:8780"
+                          value={accountServerInput}
+                          onChange={(e) => setAccountServerInput(e.target.value)}
+                        />
+                      </label>
+                      <label className="tv-field">
+                        <span>Privy App ID Override (optional)</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          placeholder="cl..."
+                          value={privyOverrideInput}
+                          onChange={(e) => setPrivyOverrideInput(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <label className="tv-field">
+                      <span>Loka Platform Server URL (optional)</span>
+                      <input
+                        type="text"
+                        className="tv-input"
+                        placeholder="/api/platform or https://api.yourdomain.com"
+                        value={serverUrlInput}
+                        onChange={(e) => setServerUrlInput(e.target.value)}
+                      />
+                    </label>
+                    <div className="tv-row-between">
+                      <span className="tv-caption">
+                        Syncs Privy identity with <code>/api/me</code>, <code>/api/companion</code>, and{' '}
+                        <code>/api/v1/auth/privy-sync</code>.
+                      </span>
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-xs"
+                        disabled={savingAccountServer}
+                        onClick={async () => {
+                          setSavingAccountServer(true);
+                          try {
+                            writeServerUrl(serverUrlInput);
+                            const ok = await privy.reconnectAccountServer(
+                              accountServerInput,
+                              privyOverrideInput,
+                            );
+                            onToast(
+                              ok
+                                ? 'Connected Account Server — Privy Email & Embedded Wallet ready'
+                                : 'Saved server URLs (Standalone mode active)',
+                            );
+                          } finally {
+                            setSavingAccountServer(false);
+                          }
+                        }}
+                      >
+                        <IconRefresh size={11} />
+                        <span>{savingAccountServer ? 'Connecting…' : 'Save & Reconnect'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

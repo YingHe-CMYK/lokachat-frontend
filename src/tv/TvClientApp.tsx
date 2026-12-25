@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  hasAccountBackendConfigured,
+  saveAccountCompanion,
+  syncPrivyIdentityToPlatform,
+} from '../api/accountBridge';
+import {
   extractGitHubRepoSlug,
   fetchUpstreamAgentSkill,
   formatCharsLabel,
@@ -72,6 +77,7 @@ import {
 import { IncomingCallModal } from './IncomingCallModal';
 import { StudioModals, type ActiveModalType, type SourcesTab } from './Modals';
 import { ParticleOrb } from './ParticleOrb';
+import { usePrivyBridge } from './PrivyStudioBridge';
 import { realtimeVoiceClient, type RealtimeVoiceState } from './realtimeVoiceClient';
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
 import { webrtcClient, type WebRtcConnectionState } from './webrtcClient';
@@ -316,6 +322,7 @@ function formatWebRtcLabel(state: WebRtcConnectionState): string {
 }
 
 export const TvClientApp: React.FC = () => {
+  const privy = usePrivyBridge();
   // ---------------- 2-Step Journey Onboarding Gate ----------------
   const [journeyProfile, setJourneyProfile] = useState<LokaJourneyProfile | null>(() =>
     readJourneyProfile(),
@@ -945,17 +952,43 @@ export const TvClientApp: React.FC = () => {
       const updated: LokaJourneyProfile = { ...journeyProfile, name: nextName };
       setJourneyProfile(updated);
       writeJourneyProfile(updated);
-      void updateAuthTwin(nextName, {
-        sessionToken: journeyProfile.sessionToken,
-        accountId: journeyProfile.accountId,
-        email: journeyProfile.email,
-      });
+      if (journeyProfile.identityMode === 'privy') {
+        void (async () => {
+          const token = await privy.getPrivyToken();
+          if (token && hasAccountBackendConfigured()) {
+            try {
+              await saveAccountCompanion(token, nextName);
+            } catch {
+              // ignore if :8780 unavailable
+            }
+          }
+          await syncPrivyIdentityToPlatform({
+            privy_user_id: journeyProfile.privyUserId || journeyProfile.accountId,
+            email: journeyProfile.email,
+            wallet_address: journeyProfile.walletAddress || privy.privyWalletAddress || undefined,
+            username: journeyProfile.username,
+            twin_name: nextName,
+            nostr_npub: journeyProfile.nostrNpub || nostrClient.getIdentity().npub,
+            access_token: token || undefined,
+          });
+        })();
+      } else {
+        void updateAuthTwin(nextName, {
+          sessionToken: journeyProfile.sessionToken,
+          accountId: journeyProfile.accountId,
+          email: journeyProfile.email,
+        });
+      }
     }
   };
 
   const handleSignOutSetup = () => {
     stopAllActiveAudio();
     webrtcClient.close();
+    realtimeVoiceClient.disconnect();
+    if (privy.privyAuthenticated) {
+      void privy.logoutPrivy();
+    }
     clearJourneyProfile();
     setJourneyProfile(null);
     setScreenState('broadcast');
@@ -3680,6 +3713,8 @@ export const TvClientApp: React.FC = () => {
         twinName={twinName}
         userEmail={journeyProfile.email}
         accountId={journeyProfile.accountId}
+        walletAddress={journeyProfile.walletAddress || privy.privyWalletAddress || undefined}
+        identityMode={journeyProfile.identityMode}
         sealedCount={sealedCount}
         onRenameTwin={handleRenameTwin}
         onSignOutSetup={handleSignOutSetup}
