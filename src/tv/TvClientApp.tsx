@@ -1,23 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   acceptCall,
+  acceptInvite,
   checkHealth,
   confirmInviteJoin,
+  createRoom,
   declineCall,
   endCall,
+  endRoom,
   fetchPendingCalls,
+  fetchTwinPermissions,
   fetchTwinTraining,
   inviteCall,
+  readByokConfig,
+  requestNeuralTts,
   saveTwinTraining,
   searchPeople,
+  sendChatTurn,
   sendEmailInvites,
   subscribeIncomingCalls,
   updateAuthTwin,
+  type ByokConfig,
   type EmailInviteRecord,
   type IncomingCallPayload,
   type InviteChannelKey,
   type PlatformPerson,
   type TwinTrainingEntry,
+  type WorldModelSummary,
 } from '../api/platform';
 import { nostrClient } from '../nostr/nostrClient';
 import {
@@ -27,6 +36,7 @@ import {
   INITIAL_IDEAS,
   fallbackMatchForIdea,
   founderToPlatformPerson,
+  type FounderProfile,
   type IdeaItem,
 } from './ideasData';
 import {
@@ -48,6 +58,7 @@ import { IncomingCallModal } from './IncomingCallModal';
 import { StudioModals, type ActiveModalType, type SourcesTab } from './Modals';
 import { ParticleOrb } from './ParticleOrb';
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
+import { webrtcClient, type WebRtcConnectionState } from './webrtcClient';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -55,6 +66,7 @@ import {
   IconBook,
   IconCheck,
   IconCopy,
+  IconCpu,
   IconDice,
   IconLock,
   IconMail,
@@ -69,9 +81,7 @@ import {
   IconSend,
   IconSettings,
   IconShuffle,
-  IconSpark,
   IconTranscript,
-  IconUsers,
   IconVolume,
   IconVolumeMute,
   IconX,
@@ -104,10 +114,14 @@ interface CallMessage {
   timestamp: string;
   eventId?: string;
   backendVerified?: boolean;
+  provider?: string;
+  model?: string;
+  latencyMs?: number;
 }
 
 interface DispatchInviteState {
-  status: 'idle' | 'sending' | 'sent';
+  status: 'idle' | 'sending' | 'done';
+  deliveryStatus: string;
   names: string[];
   subject: string;
   inviteUrl: string;
@@ -122,7 +136,12 @@ interface HangupSummary {
   userCount: number;
   twinCount: number;
   turnsCount: number;
-  highlights: string[];
+}
+
+interface LlmErrorState {
+  code: string;
+  detail: string;
+  lastUserText: string;
 }
 
 const LOCAL_USER_ID = 'me';
@@ -145,7 +164,7 @@ function writeLocalTraining(entries: TwinTrainingEntry[]) {
   try {
     window.localStorage.setItem(TRAINING_STORAGE_KEY, JSON.stringify(entries.slice(0, 120)));
   } catch {
-    // ignore storage quota
+    // ignore
   }
 }
 
@@ -183,82 +202,26 @@ function formatNameList(names: string[]): string {
   return `${names[0]}, ${names[1]} +${names.length - 2}`;
 }
 
+function isEmailActuallySent(deliveryStatus?: string): boolean {
+  return deliveryStatus === 'sent_via_resend' || deliveryStatus === 'sent_via_smtp';
+}
+
 function formatOutreachCapsuleText(state: DispatchInviteState): string {
   const names = formatNameList(state.names);
+  const sent = isEmailActuallySent(state.deliveryStatus);
   const first = state.dispatched[0];
   if (!first || first.channels.length === 0) {
-    return `Outreach active · ${names} (Email sent · Next sync in 4h)`;
+    return sent
+      ? `Outreach · ${names} (Email sent)`
+      : `Outreach · ${names} (Queued · No email key configured)`;
   }
   const best = first.channels.find((c) => c.channel === first.best_channel) || first.channels[0];
-  const channelPart =
-    best.channel === 'email'
-      ? `${best.label} ${best.reach_rate_pct}% sent`
-      : `${best.label} ${best.reach_rate_pct}% + Email sent`;
-  return `Outreach active · ${names} (${channelPart} · Next sync in 4h)`;
-}
-
-function buildGuestOpening(guest: PlatformPerson, idea: IdeaItem, index: number): string {
-  const legend = LEGEND_BY_KEY[guest.key];
-  if (legend) {
-    return legend.openingInsight(idea);
+  if (sent) {
+    return best.channel === 'email'
+      ? `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% · Email sent)`
+      : `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% + Email sent)`;
   }
-  if (index === 0) {
-    const leverage = guest.reasons[0] ? `My angle from ${guest.org} is ${guest.reasons[0].toLowerCase()}.` : '';
-    return `Glad to be in the room on "${idea.title}". ${leverage} ${idea.firstStep}`;
-  }
-  const secondReason = guest.reasons[0] ? guest.reasons[0].toLowerCase() : 'rapid empirical validation';
-  return `Building on that from ${guest.org} — if we pair ${secondReason} with a tight 48-hour benchmark, we can verify the core assumption before committing heavy resources.`;
-}
-
-function buildPeerReply(
-  speaker: PlatformPerson | null,
-  twinName: string,
-  idea: IdeaItem,
-  userPrompt: string,
-  trainedSnippet?: string,
-): { key: string; name: string; role: string; text: string } {
-  if (speaker && LEGEND_BY_KEY[speaker.key]) {
-    const legend = LEGEND_BY_KEY[speaker.key];
-    return {
-      key: legend.key,
-      name: legend.name,
-      role: legend.org,
-      text: legend.respondToUser(idea, userPrompt, twinName, trainedSnippet),
-    };
-  }
-  const lower = userPrompt.toLowerCase();
-  if (
-    speaker &&
-    (lower.includes('step') ||
-      lower.includes('first') ||
-      lower.includes('build') ||
-      lower.includes('plan') ||
-      lower.includes('milestone'))
-  ) {
-    return {
-      key: speaker.key,
-      name: speaker.name,
-      role: speaker.org,
-      text: `Let’s lock the 48-hour slice for "${idea.title}": isolate a reproducible benchmark today, run a focused baseline tonight, and seal the verified artifact in this encrypted room.`,
-    };
-  }
-  if (speaker) {
-    return {
-      key: speaker.key,
-      name: speaker.name,
-      role: speaker.org,
-      text: `Sharp call on "${idea.title}". From our work at ${speaker.org}, the fastest leverage is ${speaker.reasons[0]?.toLowerCase() || 'narrowing the first empirical proof'}. If ${twinName} pins that constraint, I can jump into the prototype loop right away.`,
-    };
-  }
-  const memRef = trainedSnippet
-    ? ` Connecting this with what you trained me earlier ("${trainedSnippet.slice(0, 84)}"),`
-    : '';
-  return {
-    key: 'twin',
-    name: twinName,
-    role: '1:1 AI Twin',
-    text: `Captured and trained into my memory.${memRef} For "${idea.title}", the fastest unlock is: ${idea.firstStep}`,
-  };
+  return `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% · Queued, no email key)`;
 }
 
 function buildFallbackMatches(idea: IdeaItem, offset: number): PlatformPerson[] {
@@ -279,12 +242,29 @@ function getVoiceProfileForSpeaker(senderKey: string | undefined, senderName: st
     if (f.voicePitch || f.voiceRate) {
       return resolveVoiceProfile(senderKey, senderName, {
         pitch: f.voicePitch ?? 1.0,
-        rate: f.voiceRate ?? 1.02,
+        rate: f.voiceRate ?? 1.0,
         voiceHint: /(gauri|sherry)/i.test(f.name) ? 'female' : 'male',
       });
     }
   }
   return resolveVoiceProfile(senderKey || 'peer', senderName);
+}
+
+function formatWebRtcLabel(state: WebRtcConnectionState): string {
+  switch (state) {
+    case 'requesting_mic':
+      return 'Requesting Mic…';
+    case 'mic_permission_needed':
+      return 'Mic Permission Needed';
+    case 'signaling':
+      return 'WebRTC Signaling';
+    case 'audio_connected':
+      return 'Audio Connected';
+    case 'disconnected':
+      return 'WebRTC Disconnected';
+    default:
+      return '';
+  }
 }
 
 export const TvClientApp: React.FC = () => {
@@ -312,7 +292,7 @@ export const TvClientApp: React.FC = () => {
   const [highlightedIdeaId, setHighlightedIdeaId] = useState<string | null>(null);
   const [hoveredTrack, setHoveredTrack] = useState<number | null>(null);
 
-  // Drag-to-Drop targeting (both stage drag and right-rail avatar drag onto danmaku!)
+  // Drag-to-Drop targeting
   const [dragState, setDragState] = useState<{
     active: boolean;
     x: number;
@@ -329,24 +309,14 @@ export const TvClientApp: React.FC = () => {
   const [corpusCount, setCorpusCount] = useState(2181);
   const [sealedCount, setSealedCount] = useState(() => nostrClient.getStats().totalEvents);
 
-  // Context scopes (5 Read-Only Behavioral Traces persisted locally)
-  const [scopes, setScopes] = useState<Set<string>>(() => {
-    const defaults = ['docs', 'calendar', 'chats', 'email', 'contacts'];
-    try {
-      const raw = window.localStorage.getItem('lokachat_scopes_v1');
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) {
-          return new Set(arr.map((s) => (s === 'public' ? 'chats' : String(s))));
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return new Set(defaults);
-  });
+  // Real SQLite-persisted Twin permissions
+  const [scopes, setScopes] = useState<Record<string, boolean>>({});
+  const [actionGrants, setActionGrants] = useState<Record<string, boolean>>({});
 
-  // Twin Training conclusions (synced with backend + localStorage)
+  // BYOK config (reactive for live chat turns)
+  const [byokConfig, setByokConfig] = useState<ByokConfig>(() => readByokConfig());
+
+  // Twin Training conclusions (SQLite + local mirror)
   const [trainingEntries, setTrainingEntries] = useState<TwinTrainingEntry[]>(() => readLocalTraining());
   const savedCallMessageIdsRef = useRef<Set<string>>(new Set());
   const [hangupSummary, setHangupSummary] = useState<HangupSummary | null>(null);
@@ -357,19 +327,25 @@ export const TvClientApp: React.FC = () => {
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchFromBackend, setMatchFromBackend] = useState(false);
 
-  // Call Room (Gravity Soundstage + Live Voice + Auto Email Dispatch + Toggleable Transcript)
+  // Call Room (SQLite Room + W(q,t) World Model + Real LLM + Real TTS + WebRTC Signaling)
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<string>('room:studio-main');
+  const [worldManifestHash, setWorldManifestHash] = useState<string>('');
+  const [worldModelSummary, setWorldModelSummary] = useState<WorldModelSummary | null>(null);
   const [callParticipants, setCallParticipants] = useState<PlatformPerson[]>([]);
   const [callMessages, setCallMessages] = useState<CallMessage[]>([]);
   const [callInput, setCallInput] = useState('');
+  const [llmThinking, setLlmThinking] = useState(false);
+  const [llmError, setLlmError] = useState<LlmErrorState | null>(null);
   const [speakingSpeaker, setSpeakingSpeaker] = useState<string | null>(null);
   const [voiceLive, setVoiceLive] = useState<boolean>(true);
   const [micListening, setMicListening] = useState(false);
   const [callElapsedSec, setCallElapsedSec] = useState(0);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [webrtcState, setWebrtcState] = useState<WebRtcConnectionState>('idle');
   const [dispatchState, setDispatchState] = useState<DispatchInviteState>({
     status: 'idle',
+    deliveryStatus: '',
     names: [],
     subject: '',
     inviteUrl: '',
@@ -381,9 +357,10 @@ export const TvClientApp: React.FC = () => {
   const [confirmingInviteId, setConfirmingInviteId] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const activeNeuralAudioRef = useRef<HTMLAudioElement | null>(null);
   const callSessionEpochRef = useRef(0);
 
-  // Incoming Call Modal (SSE + Simulate Call with callId deduplication)
+  // Incoming Call Modal
   const [incomingCall, setIncomingCall] = useState<IncomingCallPayload | null>(null);
   const seenIncomingIdsRef = useRef<Set<string>>(new Set());
   const simIdxRef = useRef(0);
@@ -402,7 +379,7 @@ export const TvClientApp: React.FC = () => {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
   }, []);
 
   const presentIncomingCall = useCallback((call: IncomingCallPayload, fromFallback = false) => {
@@ -413,6 +390,19 @@ export const TvClientApp: React.FC = () => {
     setIncomingCall((curr) => (curr && curr.callId === call.callId ? curr : call));
   }, []);
 
+  const stopAllActiveAudio = useCallback(() => {
+    voiceEngine.interruptImmediately();
+    if (activeNeuralAudioRef.current) {
+      try {
+        activeNeuralAudioRef.current.pause();
+        activeNeuralAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      activeNeuralAudioRef.current = null;
+    }
+  }, []);
+
   // Isolate porcelain body canvas & scrollbar
   useEffect(() => {
     document.body.dataset.tvMode = '1';
@@ -421,26 +411,60 @@ export const TvClientApp: React.FC = () => {
     };
   }, []);
 
-  // Subscribe to Live Voice Engine state
+  // Subscribe to Live Voice Engine & WebRTC Client
   useEffect(() => {
-    return voiceEngine.subscribe((snap) => {
+    const unsubVoice = voiceEngine.subscribe((snap) => {
       setVoiceLive(snap.enabled);
       setSpeakingSpeaker(snap.currentSpeaker);
     });
+    const unsubRtc = webrtcClient.subscribe((st) => {
+      setWebrtcState(st);
+    });
+    return () => {
+      unsubVoice();
+      unsubRtc();
+    };
   }, []);
 
-  // Stop voice engine cleanly when leaving call view or unmounting
+  // Stop voice & WebRTC cleanly when leaving call view or unmounting
   useEffect(() => {
     if (screenState !== 'call') {
-      voiceEngine.stopRoomSession();
+      stopAllActiveAudio();
+      webrtcClient.close();
     }
-  }, [screenState]);
+  }, [screenState, stopAllActiveAudio]);
 
   useEffect(() => {
     return () => {
-      voiceEngine.stopRoomSession();
+      stopAllActiveAudio();
+      webrtcClient.close();
     };
-  }, []);
+  }, [stopAllActiveAudio]);
+
+  // Handle real URL invite accept (?accept_invite=<id>&token=<token>) on boot
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const inviteId = params.get('accept_invite');
+    const token = params.get('token') || undefined;
+    if (!inviteId) return;
+
+    void acceptInvite(inviteId, token, LOCAL_USER_ID).then((res) => {
+      if (res.ok) {
+        if (res.call) {
+          presentIncomingCall(res.call, true);
+        }
+        showToast('Invite accepted — incoming voice call triggered');
+      } else if (res.error) {
+        showToast(`Invite accept failed: ${res.error}`);
+      }
+      // Clean query params so refresh doesn't re-trigger
+      params.delete('accept_invite');
+      params.delete('token');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    });
+  }, [presentIncomingCall, showToast]);
 
   // Subscribe to Nostr vault stats
   useEffect(() => {
@@ -450,26 +474,19 @@ export const TvClientApp: React.FC = () => {
     return nostrClient.subscribe(updateCount);
   }, []);
 
-  // Hydrate Twin Training entries from backend and merge with local cache
+  // Hydrate real SQLite Twin Permissions & Twin Training on login
   useEffect(() => {
     if (!journeyProfile) return;
     let alive = true;
+    void fetchTwinPermissions(journeyProfile.accountId).then((res) => {
+      if (!alive || !res.ok) return;
+      setScopes(res.scopes);
+      setActionGrants(res.actions);
+    });
     void fetchTwinTraining(twinName, journeyProfile.accountId).then((res) => {
-      if (!alive || !res.ok || res.entries.length === 0) return;
-      setTrainingEntries((prev) => {
-        const seen = new Set(prev.map((e) => `${e.source}:${e.conclusion.trim().toLowerCase()}`));
-        const merged = [...prev];
-        for (const item of res.entries) {
-          const sig = `${item.source}:${item.conclusion.trim().toLowerCase()}`;
-          if (!seen.has(sig)) {
-            seen.add(sig);
-            merged.push(item);
-          }
-        }
-        merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        writeLocalTraining(merged);
-        return merged;
-      });
+      if (!alive || !res.ok) return;
+      setTrainingEntries(res.entries);
+      writeLocalTraining(res.entries);
     });
     return () => {
       alive = false;
@@ -495,7 +512,7 @@ export const TvClientApp: React.FC = () => {
     };
   }, []);
 
-  // Subscribe to real SSE incoming calls + check pending calls on boot
+  // Subscribe to real SSE incoming calls + WebRTC signals
   useEffect(() => {
     if (!journeyProfile) return;
     let alive = true;
@@ -514,6 +531,10 @@ export const TvClientApp: React.FC = () => {
         if (!alive) return;
         presentIncomingCall(call, false);
       },
+      onSignal: (signal) => {
+        if (!alive) return;
+        void webrtcClient.handleRemoteSignal(signal);
+      },
       onCancelled: (call) => {
         if (!alive) return;
         setIncomingCall((curr) => (curr && curr.callId === call.callId ? null : curr));
@@ -531,9 +552,7 @@ export const TvClientApp: React.FC = () => {
     };
   }, [journeyProfile, presentIncomingCall, showToast]);
 
-  // All breakthroughs flow continuously without bottom channel clutter
   const visibleIdeas = ideas;
-
   const airingIdea = visibleIdeas[airingIdx % Math.max(1, visibleIdeas.length)] || ideas[0];
 
   const selectedIdea = useMemo(
@@ -541,7 +560,7 @@ export const TvClientApp: React.FC = () => {
     [ideas, selectedIdeaId, airingIdea],
   );
 
-  // Ordered Right Avatar Rail: Top Legends first (Einstein, Turing, Curie, Feynman, da Vinci), then Top Contemporary Titans (Elon Musk, Donald Trump, Jensen Huang)
+  // Ordered Right Avatar Rail: 5 Legends + 3 Contemporary Titans
   const railRoster = useMemo<RailPersonItem[]>(() => {
     const legends: RailPersonItem[] = RAIL_LEGENDS.map((l) => ({
       key: l.key,
@@ -568,7 +587,6 @@ export const TvClientApp: React.FC = () => {
     return [...legends, ...titans];
   }, []);
 
-  // Unified AI-Curated Roundtable: 1 domain-matched Legend + 2 empirically matched Real Builders
   const primaryLegendForIdea = useMemo(
     () => legendToPlatformPerson(pickLegendsForIdea(selectedIdea)[0]),
     [selectedIdea],
@@ -582,7 +600,7 @@ export const TvClientApp: React.FC = () => {
     return [primaryLegendForIdea, ...realTwo];
   }, [matchedBuilders, primaryLegendForIdea, selectedIdea]);
 
-  // Distribute all 15 breakthroughs across 8 high-density staggered danmaku tracks
+  // 8-track high-density staggered danmaku
   const tracks = useMemo(() => {
     const TRACK_COUNT = 8;
     const total = visibleIdeas.length;
@@ -614,7 +632,7 @@ export const TvClientApp: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [journeyProfile, screenState, paused, dragState.active, visibleIdeas.length]);
 
-  // Broadcast voiceover using the exact same natural-human whitelist (zero eerie/robotic OS voices!)
+  // Broadcast natural voiceover when Sound On
   useEffect(() => {
     if (journeyProfile && screenState === 'broadcast' && soundOn && !paused && airingIdea) {
       voiceEngine.speakBroadcastLine(airingIdea.broadcastLine);
@@ -633,7 +651,6 @@ export const TvClientApp: React.FC = () => {
     return () => window.clearInterval(t);
   }, [screenState]);
 
-  // Auto-scroll call transcript when open
   useEffect(() => {
     if (transcriptOpen && chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
@@ -676,19 +693,6 @@ export const TvClientApp: React.FC = () => {
     [journeyProfile?.accountId, twinName],
   );
 
-  const getRelevantTrainedSnippet = useCallback(
-    (idea: IdeaItem): string | undefined => {
-      const sameTopic = trainingEntries.find(
-        (e) => e.source === 'user' && (e.ideaId === idea.id || e.topic === idea.title),
-      );
-      if (sameTopic) return sameTopic.conclusion;
-      const latestUser = trainingEntries.find((e) => e.source === 'user');
-      if (latestUser) return latestUser.conclusion;
-      return trainingEntries[0]?.conclusion;
-    },
-    [trainingEntries],
-  );
-
   // ---------------- Actions ----------------
   const handleRenameTwin = (nextName: string) => {
     setTwinName(nextName);
@@ -701,36 +705,25 @@ export const TvClientApp: React.FC = () => {
         accountId: journeyProfile.accountId,
         email: journeyProfile.email,
       });
-    } else {
-      try {
-        window.localStorage.setItem('lokachat_twin_name', nextName);
-      } catch {
-        // ignore
-      }
     }
   };
 
   const handleSignOutSetup = () => {
-    voiceEngine.stopRoomSession();
+    stopAllActiveAudio();
+    webrtcClient.close();
     clearJourneyProfile();
     setJourneyProfile(null);
     setScreenState('broadcast');
     setHangupSummary(null);
   };
 
-  const handleToggleScope = (scopeId: string) => {
-    setScopes((prev) => {
-      const next = new Set(prev);
-      if (next.has(scopeId)) next.delete(scopeId);
-      else next.add(scopeId);
-      try {
-        window.localStorage.setItem('lokachat_scopes_v1', JSON.stringify(Array.from(next)));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
+  const handleUpdatePermissions = useCallback(
+    (nextScopes: Record<string, boolean>, nextActions: Record<string, boolean>) => {
+      setScopes(nextScopes);
+      setActionGrants(nextActions);
+    },
+    [],
+  );
 
   const loadMatchesForIdea = useCallback(async (idea: IdeaItem, offset: number) => {
     setMatchLoading(true);
@@ -754,7 +747,6 @@ export const TvClientApp: React.FC = () => {
     setMatchLoading(false);
   }, []);
 
-  // Opening Focus immediately fires real backend matching so builders are ready inline!
   const openFocus = useCallback(
     (idea: IdeaItem) => {
       setSelectedIdeaId(idea.id);
@@ -771,12 +763,55 @@ export const TvClientApp: React.FC = () => {
     void loadMatchesForIdea(selectedIdea, nextOffset);
   };
 
-  // Auto Email Invite Dispatch for offline Real Builders
+  // Speak a real LLM reply via Neural TTS (POST /api/v1/voice/tts) first, falling back to natural browser voice only on 503
+  const speakRealReply = useCallback(
+    async (speakerName: string, speakerKey: string | undefined, text: string, epoch: number) => {
+      if (!voiceEngine.isEnabled()) return;
+      const blob = await requestNeuralTts(text, 'alloy', readByokConfig());
+      if (callSessionEpochRef.current !== epoch || !voiceEngine.isEnabled()) return;
+
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        activeNeuralAudioRef.current = audio;
+        setSpeakingSpeaker(speakerName);
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          if (activeNeuralAudioRef.current === audio) activeNeuralAudioRef.current = null;
+          setSpeakingSpeaker((curr) => (curr === speakerName ? null : curr));
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(url);
+          if (activeNeuralAudioRef.current === audio) activeNeuralAudioRef.current = null;
+          setSpeakingSpeaker((curr) => (curr === speakerName ? null : curr));
+        };
+        try {
+          await audio.play();
+          return;
+        } catch {
+          URL.revokeObjectURL(url);
+          activeNeuralAudioRef.current = null;
+          setSpeakingSpeaker(null);
+        }
+      }
+
+      // 503 TTS unconfigured -> natural browser voice (zero novelty voices)
+      voiceEngine.enqueueTurn({
+        speakerName,
+        text,
+        voice: getVoiceProfileForSpeaker(speakerKey, speakerName),
+      });
+    },
+    [],
+  );
+
+  // Honest Multi-Channel Email Invite Dispatch (never disguises queued/unconfigured as sent!)
   const triggerAutoEmailInvites = useCallback(
     async (roomId: string, idea: IdeaItem, realGuests: PlatformPerson[], epoch: number) => {
       if (realGuests.length === 0) {
         setDispatchState({
           status: 'idle',
+          deliveryStatus: '',
           names: [],
           subject: '',
           inviteUrl: '',
@@ -793,6 +828,7 @@ export const TvClientApp: React.FC = () => {
       setDispatchPopoverOpen(false);
       setDispatchState({
         status: 'sending',
+        deliveryStatus: '',
         names: shortNames,
         subject: '',
         inviteUrl,
@@ -818,8 +854,22 @@ export const TvClientApp: React.FC = () => {
 
       if (callSessionEpochRef.current !== epoch) return;
 
+      if (!res.ok) {
+        setDispatchState({
+          status: 'idle',
+          deliveryStatus: res.delivery_status,
+          names: [],
+          subject: '',
+          inviteUrl: '',
+          dispatched: [],
+          fromBackend: false,
+        });
+        return;
+      }
+
       setDispatchState({
-        status: 'sent',
+        status: 'done',
+        deliveryStatus: res.delivery_status,
         names: shortNames,
         subject: res.subject,
         inviteUrl: res.inviteUrl,
@@ -830,54 +880,11 @@ export const TvClientApp: React.FC = () => {
     [journeyProfile?.email, journeyProfile?.username, twinName],
   );
 
-  // Append an encrypted Nostr turn & enqueue real spoken voice (zero overlap)
-  const appendEncryptedCallTurn = useCallback(
-    async (opts: {
-      roomId: string;
-      senderName: string;
-      senderRole: string;
-      senderKey?: string;
-      isUser: boolean;
-      text: string;
-      speak?: boolean;
-      epoch?: number;
-    }): Promise<CallMessage> => {
-      const rec = await nostrClient.saveEncryptedMessage({
-        roomId: opts.roomId,
-        plaintext: opts.text,
-        senderName: opts.senderName,
-        senderRole: opts.senderRole,
-      });
-      const msg: CallMessage = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        senderName: opts.senderName,
-        senderRole: opts.senderRole,
-        senderKey: opts.senderKey,
-        isUser: opts.isUser,
-        text: opts.text,
-        timestamp: formatClock(),
-        eventId: rec.id,
-        backendVerified: rec.backendVerified,
-      };
-      if (opts.epoch === undefined || opts.epoch === callSessionEpochRef.current) {
-        setCallMessages((prev) => [...prev, msg]);
-        if (!opts.isUser && opts.speak !== false) {
-          voiceEngine.enqueueTurn({
-            speakerName: opts.senderName,
-            text: opts.text,
-            voice: getVoiceProfileForSpeaker(opts.senderKey, opts.senderName),
-          });
-        }
-      }
-      return msg;
-    },
-    [],
-  );
-
   /**
-   * Enter Voice Call Room — ALWAYS Live Voice Active on entry!
-   * Plays subtle warm connect tone, opens sequential natural-human voice discussion,
-   * and auto-dispatches multi-channel outreach for any real founders not live yet.
+   * Enter Real Room:
+   *  1. Calls POST /api/v1/rooms to persist room in SQLite & compile real W(q,t) World Model!
+   *  2. Zero canned scripts or fabricated bot speeches!
+   *  3. Dispatches honest outreach for offline real builders.
    */
   const startCallSession = useCallback(
     async (
@@ -887,115 +894,140 @@ export const TvClientApp: React.FC = () => {
         existingCallId?: string | null;
         existingRoomId?: string;
         skipEmailInvite?: boolean;
+        startWebRtcTarget?: string;
       },
     ) => {
-      // Unlock browser audio synchronously inside user click gesture!
       voiceEngine.stopBroadcastSpeech();
+      stopAllActiveAudio();
       voiceEngine.startRoomSession();
 
       const epoch = ++callSessionEpochRef.current;
-      const roomId = opts?.existingRoomId || `room:${idea.id}:${Date.now().toString(36)}`;
 
       setSelectedIdeaId(idea.id);
       setActiveCallId(opts?.existingCallId || null);
-      setActiveRoomId(roomId);
       setCallParticipants(participants);
       setCallMessages([]);
+      setLlmError(null);
+      setLlmThinking(false);
       setTranscriptOpen(false);
       setHangupSummary(null);
+      setWorldManifestHash('');
+      setWorldModelSummary(null);
       savedCallMessageIdsRef.current = new Set();
       setScreenState('call');
 
-      // Kick off real builder matching in background if empty
+      // 1. Real SQLite room creation + native W(q,t) World Model compilation
+      const roomRes = await createRoom({
+        account_id: journeyProfile?.accountId || 'me',
+        idea_id: idea.id,
+        topic: idea.title,
+        twin_name: twinName,
+        user_name: journeyProfile?.username || journeyProfile?.email?.split('@')[0] || 'Founder',
+        room_id: opts?.existingRoomId,
+        participants: participants.map((p) => ({
+          key: p.key,
+          name: p.name,
+          role: p.role,
+          org: p.org,
+          category: p.domain || '',
+          bio: p.bio,
+          kind: isLegendKey(p.key) ? 'agent' : 'person',
+        })),
+      });
+
+      if (callSessionEpochRef.current !== epoch) return;
+
+      const roomId = roomRes.roomId;
+      setActiveRoomId(roomId);
+      if (roomRes.ok) {
+        setWorldManifestHash(roomRes.worldManifestHash);
+        setWorldModelSummary(roomRes.worldModelSummary || null);
+      } else {
+        showToast('Backend offline — room not persisted to SQLite');
+      }
+
+      // 2. If accepting an incoming live call, start real WebRTC signaling!
+      if (opts?.existingCallId) {
+        void webrtcClient.startCall({
+          callId: opts.existingCallId,
+          senderId: LOCAL_USER_ID,
+          targetId: opts.startWebRtcTarget,
+          initiator: true,
+        });
+      }
+
+      // 3. Kick off real builder matching in background if needed
       if (matchedBuilders.length === 0) {
         void loadMatchesForIdea(idea, 0);
       }
 
-      // Auto-dispatch continuous multi-channel outreach for offline real builders in the roster
+      // 4. Honest multi-channel outreach for real builders not live yet
       const realGuests = !opts?.skipEmailInvite
         ? participants.filter((p) => !isLegendKey(p.key))
         : [];
       if (realGuests.length > 0) {
         void triggerAutoEmailInvites(roomId, idea, realGuests, epoch);
-      }
-
-      // Build Twin's opening line — citing recent user-trained conclusion when available!
-      const trainedSnippet = getRelevantTrainedSnippet(idea);
-      const guestNames = participants.map((p) => firstNameOf(p.name)).join(', ');
-      const trainedRef = trainedSnippet
-        ? ` Drawing on what you trained me earlier — "${trainedSnippet.slice(0, 78)}" —`
-        : '';
-
-      const intro =
-        participants.length > 0
-          ? realGuests.length > 0
-            ? `Live voice roundtable opened for "${idea.title}" with ${guestNames}.${trainedRef} Continuous outreach is running for our real builders — we’ll ring you the instant they accept.`
-            : `Live voice roundtable opened for "${idea.title}" with ${guestNames}.${trainedRef} Let’s pressure-test this from first principles.`
-          : `Private live voice session opened with ${twinName} on "${idea.title}".${trainedRef} Which assumption should we test first?`;
-
-      await appendEncryptedCallTurn({
-        roomId,
-        senderName: twinName,
-        senderRole: '1:1 AI Twin',
-        senderKey: 'twin',
-        isUser: false,
-        text: intro,
-        speak: true,
-        epoch,
-      });
-
-      // Queue real multi-agent voice turns sequentially (zero overlap via voiceEngine!)
-      if (participants.length > 0) {
-        for (let i = 0; i < Math.min(2, participants.length); i++) {
-          const guest = participants[i];
-          const openingLine = buildGuestOpening(guest, idea, i);
-          if (callSessionEpochRef.current !== epoch) break;
-          await appendEncryptedCallTurn({
-            roomId,
-            senderName: guest.name,
-            senderRole: guest.org,
-            senderKey: guest.key,
-            isUser: false,
-            text: openingLine,
-            speak: true,
-            epoch,
-          });
-        }
+      } else {
+        setDispatchState({
+          status: 'idle',
+          deliveryStatus: '',
+          names: [],
+          subject: '',
+          inviteUrl: '',
+          dispatched: [],
+          fromBackend: false,
+        });
       }
     },
     [
-      appendEncryptedCallTurn,
-      getRelevantTrainedSnippet,
+      journeyProfile?.accountId,
+      journeyProfile?.email,
+      journeyProfile?.username,
       loadMatchesForIdea,
       matchedBuilders.length,
+      showToast,
+      stopAllActiveAudio,
       triggerAutoEmailInvites,
       twinName,
     ],
   );
 
+  // Send Real Message -> Seal Nostr E2EE -> POST /api/v1/chat/turn (Zero Fake Replies!)
   const handleSendCallMessage = useCallback(
     async (e?: React.FormEvent, overrideText?: string) => {
       if (e) e.preventDefault();
       const text = (overrideText ?? callInput).trim();
-      if (!text) return;
+      if (!text || llmThinking) return;
 
-      // Immediately silence any ongoing speech (<150ms) before processing user's input
-      voiceEngine.interruptImmediately();
+      stopAllActiveAudio();
       setCallInput('');
+      setLlmError(null);
 
       const epoch = callSessionEpochRef.current;
-      const userMsg = await appendEncryptedCallTurn({
+
+      // 1. Seal user's utterance with AES-256-GCM + NIP-01 SHA-256 + real WebSocket relay attempt
+      const userRec = await nostrClient.saveEncryptedMessage({
         roomId: activeRoomId,
+        plaintext: text,
+        senderName: 'You',
+        senderRole: 'Host',
+      });
+
+      const userMsg: CallMessage = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         senderName: 'You',
         senderRole: 'Host',
         senderKey: 'user',
         isUser: true,
         text,
-        speak: false,
-        epoch,
-      });
+        timestamp: formatClock(),
+        eventId: userRec.id,
+        backendVerified: userRec.backendPersisted,
+      };
+      if (callSessionEpochRef.current !== epoch) return;
+      setCallMessages((prev) => [...prev, userMsg]);
 
-      // Real-time extract user's conclusion into Twin Training!
+      // Persist user's conclusion to Twin Training
       if (text.length >= 12) {
         savedCallMessageIdsRef.current.add(userMsg.id);
         void recordTrainingConclusion({
@@ -1008,57 +1040,99 @@ export const TvClientApp: React.FC = () => {
         });
       }
 
-      const trainedSnippet = getRelevantTrainedSnippet(selectedIdea);
+      // 2. Pick real target speaker (active participant or user's 1:1 Twin)
       const responder =
         callParticipants.length > 0
           ? callParticipants[callMessages.length % callParticipants.length]
           : null;
-      const reply = buildPeerReply(responder, twinName, selectedIdea, text, trainedSnippet);
+      const speakerKey = responder ? responder.key : 'twin';
+      const speakerName = responder ? responder.name : twinName;
+      const speakerRole = responder ? responder.role : '1:1 Personal AI Twin';
+      const speakerBio = responder ? responder.bio : `Personal 1:1 AI Twin of ${journeyProfile?.username || 'Founder'}.`;
 
-      if (callSessionEpochRef.current !== epoch) return;
-
-      await appendEncryptedCallTurn({
-        roomId: activeRoomId,
-        senderName: reply.name,
-        senderRole: reply.role,
-        senderKey: reply.key,
-        isUser: false,
-        text: reply.text,
-        speak: true,
-        epoch,
-      });
-
-      // Have your 1:1 Twin follow up concisely when a guest just spoke, locking in your viewpoint
-      if (responder && callSessionEpochRef.current === epoch) {
-        const twinConfirm = `Noted and absorbing your point — "${text.slice(0, 68)}". I’m updating my mental model with ${firstNameOf(responder.name)}’s take so we carry this forward.`;
-        await appendEncryptedCallTurn({
-          roomId: activeRoomId,
-          senderName: twinName,
-          senderRole: '1:1 AI Twin',
-          senderKey: 'twin',
-          isUser: false,
-          text: twinConfirm,
-          speak: true,
-          epoch,
+      // 3. Call real POST /api/v1/chat/turn (NO fabricated fallback!)
+      setLlmThinking(true);
+      try {
+        const res = await sendChatTurn({
+          room_id: activeRoomId,
+          account_id: journeyProfile?.accountId || 'me',
+          speaker_key: speakerKey,
+          speaker_name: speakerName,
+          speaker_role: speakerRole,
+          speaker_bio: speakerBio,
+          topic: selectedIdea.title,
+          user_message: text,
+          user_name: journeyProfile?.username || 'You',
+          nostr_event_id: userRec.id,
+          byok: readByokConfig(),
         });
+
+        if (callSessionEpochRef.current !== epoch) return;
+
+        if (!res.ok || !res.replyMessage) {
+          setLlmError({
+            code: res.code || 'LLM_NOT_CONFIGURED',
+            detail:
+              res.detail ||
+              'No live LLM connected — Add your API key in Models & API (OpenAI / Anthropic / Gemini / OpenRouter) or start local Ollama.',
+            lastUserText: text,
+          });
+          return;
+        }
+
+        const replyText = res.replyMessage.content;
+        const replyRec = await nostrClient.saveEncryptedMessage({
+          roomId: activeRoomId,
+          plaintext: replyText,
+          senderName: speakerName,
+          senderRole: responder ? responder.org : '1:1 AI Twin',
+        });
+
+        if (callSessionEpochRef.current !== epoch) return;
+
+        const replyMsg: CallMessage = {
+          id: res.replyMessage.message_id || `${Date.now()}-reply`,
+          senderName: speakerName,
+          senderRole: responder ? responder.org : '1:1 AI Twin',
+          senderKey: speakerKey,
+          isUser: false,
+          text: replyText,
+          timestamp: formatClock(),
+          eventId: replyRec.id,
+          backendVerified: replyRec.backendPersisted,
+          provider: res.provider,
+          model: res.model,
+          latencyMs: res.latencyMs,
+        };
+        setCallMessages((prev) => [...prev, replyMsg]);
+
+        // Speak real LLM reply via Neural TTS (503 -> natural browser voice) if Sound On
+        void speakRealReply(speakerName, speakerKey, replyText, epoch);
+      } finally {
+        if (callSessionEpochRef.current === epoch) {
+          setLlmThinking(false);
+        }
       }
     },
     [
       activeRoomId,
-      appendEncryptedCallTurn,
       callInput,
       callMessages.length,
       callParticipants,
-      getRelevantTrainedSnippet,
+      journeyProfile?.accountId,
+      journeyProfile?.username,
+      llmThinking,
       recordTrainingConclusion,
       selectedIdea,
+      speakRealReply,
+      stopAllActiveAudio,
       twinName,
     ],
   );
 
-  // Mic / Voice Recognition (works in BOTH Broadcast & Call Room; cancels TTS in <150ms!)
+  // Mic / Voice Recognition (cancels audio <150ms!)
   const startSpeechCapture = useCallback(() => {
-    voiceEngine.interruptImmediately();
+    stopAllActiveAudio();
     voiceEngine.stopBroadcastSpeech();
 
     const win = window as unknown as {
@@ -1098,14 +1172,13 @@ export const TvClientApp: React.FC = () => {
         if (screenState === 'call') {
           void handleSendCallMessage(undefined, transcript);
         } else {
-          // On Broadcast/Focus: open live voice on the airing/selected idea and deliver the user's spoken thought!
           const targetIdea = screenState === 'broadcast' ? airingIdea : selectedIdea;
           const legend = legendToPlatformPerson(pickLegendsForIdea(targetIdea)[0]);
           const realTwo = fallbackMatchForIdea(targetIdea, 0).slice(0, 2);
           void startCallSession(targetIdea, [legend, ...realTwo]).then(() => {
             void handleSendCallMessage(undefined, transcript);
           });
-          showToast(`Heard “${transcript.slice(0, 48)}” — joining live voice`);
+          showToast(`Heard “${transcript.slice(0, 48)}” — joining live room`);
         }
       };
       recognition.onerror = () => {
@@ -1121,7 +1194,7 @@ export const TvClientApp: React.FC = () => {
       setMicListening(false);
       recognitionRef.current = null;
     }
-  }, [airingIdea, handleSendCallMessage, screenState, selectedIdea, showToast, startCallSession]);
+  }, [airingIdea, handleSendCallMessage, screenState, selectedIdea, showToast, startCallSession, stopAllActiveAudio]);
 
   const stopSpeechCapture = useCallback(() => {
     try {
@@ -1141,7 +1214,7 @@ export const TvClientApp: React.FC = () => {
     }
   }, [micListening, startSpeechCapture, stopSpeechCapture]);
 
-  // Hold Spacebar in Call Room for Push-to-Talk (<150ms agent interruption)
+  // Hold Spacebar in Call Room for Push-to-Talk
   useEffect(() => {
     if (screenState !== 'call') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1170,23 +1243,24 @@ export const TvClientApp: React.FC = () => {
   }, [screenState, micListening, startSpeechCapture, stopSpeechCapture]);
 
   const handleEndAndSaveCall = async () => {
-    voiceEngine.stopRoomSession();
+    stopAllActiveAudio();
     stopSpeechCapture();
+    webrtcClient.close();
 
     if (activeCallId) {
       void endCall(activeCallId);
       setActiveCallId(null);
     }
+    if (activeRoomId) {
+      void endRoom(activeRoomId);
+    }
 
-    // Persist any unsaved user points + key twin/agent synthesis conclusions into Twin Training
     let userCount = 0;
     let twinCount = 0;
-    const highlights: string[] = [];
 
     for (const msg of callMessages) {
       if (msg.isUser) {
         userCount += 1;
-        highlights.push(msg.text);
         if (!savedCallMessageIdsRef.current.has(msg.id)) {
           savedCallMessageIdsRef.current.add(msg.id);
           await recordTrainingConclusion({
@@ -1201,16 +1275,10 @@ export const TvClientApp: React.FC = () => {
       }
     }
 
-    // Pick the strongest non-user synthesis conclusion (Twin or Agent)
     const peerMsgs = callMessages.filter((m) => !m.isUser);
-    const keyPeerConclusion =
-      peerMsgs[peerMsgs.length - 1] ||
-      peerMsgs[0] ||
-      null;
-
+    const keyPeerConclusion = peerMsgs[peerMsgs.length - 1] || null;
     if (keyPeerConclusion) {
       twinCount += 1;
-      highlights.push(keyPeerConclusion.text);
       await recordTrainingConclusion({
         topic: selectedIdea.title,
         ideaId: selectedIdea.id,
@@ -1219,50 +1287,44 @@ export const TvClientApp: React.FC = () => {
         speakerName: keyPeerConclusion.senderName,
         conclusion: keyPeerConclusion.text,
       });
-    } else {
-      twinCount += 1;
-      const fallbackText = `Key execution unlock for ${selectedIdea.title}: ${selectedIdea.firstStep}`;
-      highlights.push(fallbackText);
-      await recordTrainingConclusion({
-        topic: selectedIdea.title,
-        ideaId: selectedIdea.id,
-        roomId: activeRoomId,
-        source: 'twin',
-        speakerName: twinName,
-        conclusion: fallbackText,
-      });
     }
 
     const totalAdded = userCount + twinCount;
 
-    const guestSummary =
-      callParticipants.length > 0
-        ? callParticipants.map((p) => firstNameOf(p.name)).join(' + ')
-        : twinName;
-    const distilledIdea: IdeaItem = {
-      ...selectedIdea,
-      id: `saved-${Date.now()}`,
-      title: `${selectedIdea.title} · Live Brief (${guestSummary})`,
-      source: `Sealed Call · ${callMessages.length} E2EE Turns`,
-      broadcastLine: `Distilled from your E2EE roundtable with ${guestSummary}: ${selectedIdea.firstStep}`,
-      isUserCreated: true,
-    };
-    setIdeas((prev) => [distilledIdea, ...prev]);
-    setHighlightedIdeaId(distilledIdea.id);
-    setAiringIdx(0);
+    if (callMessages.length > 0) {
+      const guestSummary =
+        callParticipants.length > 0
+          ? callParticipants.map((p) => firstNameOf(p.name)).join(' + ')
+          : twinName;
+      const distilledIdea: IdeaItem = {
+        ...selectedIdea,
+        id: `saved-${Date.now()}`,
+        title: `${selectedIdea.title} · Live Brief (${guestSummary})`,
+        source: `Sealed Room · ${callMessages.length} E2EE Turns`,
+        broadcastLine: `Recorded from your E2EE room with ${guestSummary}: ${selectedIdea.firstStep}`,
+        isUserCreated: true,
+      };
+      setIdeas((prev) => [distilledIdea, ...prev]);
+      setHighlightedIdeaId(distilledIdea.id);
+      setAiringIdx(0);
+    }
+
     setDispatchPopoverOpen(false);
     setScreenState('broadcast');
 
-    setHangupSummary({
-      topic: selectedIdea.title,
-      twinName,
-      totalAdded,
-      userCount,
-      twinCount,
-      turnsCount: callMessages.length,
-      highlights: highlights.slice(0, 2),
-    });
-    showToast(`Trained into ${twinName} (+${totalAdded} conclusions · Yours + Twin's)`);
+    if (totalAdded > 0) {
+      setHangupSummary({
+        topic: selectedIdea.title,
+        twinName,
+        totalAdded,
+        userCount,
+        twinCount,
+        turnsCount: callMessages.length,
+      });
+      showToast(`Room ended · Persisted ${totalAdded} conclusions into SQLite`);
+    } else {
+      showToast('Room closed & archived in SQLite');
+    }
   };
 
   // ---------------- Simulate Call (Real Backend Invite -> SSE Push) ----------------
@@ -1273,8 +1335,8 @@ export const TvClientApp: React.FC = () => {
     const idea = ideas[simIdxRef.current % ideas.length];
     simIdxRef.current += 1;
 
-    const roomId = `room:call:${Date.now().toString(36)}`;
-    const payload = {
+    const roomId = `room_call_${Date.now().toString(36)}`;
+    const res = await inviteCall({
       caller_key: founder.key,
       caller_name: founder.name,
       caller_role: founder.role,
@@ -1284,9 +1346,7 @@ export const TvClientApp: React.FC = () => {
       topic: idea.title,
       idea_id: idea.id,
       room_id: roomId,
-    };
-
-    const res = await inviteCall(payload);
+    });
     if (res.ok && res.call) {
       const invitedCall = res.call;
       if (!sseConnected) {
@@ -1296,35 +1356,17 @@ export const TvClientApp: React.FC = () => {
           presentIncomingCall(invitedCall, true);
         }, 600);
       }
-      showToast(`Ringing via loka-platform · ${founder.name}`);
+      showToast(`Ringing via loka-platform SSE · ${founder.name}`);
     } else {
-      presentIncomingCall(
-        {
-          callId: `local_${Date.now()}`,
-          callerKey: founder.key,
-          callerName: founder.name,
-          callerRole: founder.role,
-          callerOrg: founder.org,
-          callerAvatar: founder.avatarUrl,
-          calleeUserId: LOCAL_USER_ID,
-          ideaId: idea.id,
-          ideaTitle: idea.title,
-          roomId,
-          status: 'ringing',
-          e2ee: true,
-          fromBackend: false,
-        },
-        false,
-      );
-      showToast(`Simulated incoming call · ${founder.name} (Offline Mode)`);
+      showToast('Backend unreachable (:8000) — cannot trigger live SSE call');
     }
   };
 
-  // Simulate Invited Real Builder Accepted -> POST /api/v1/invites/{invite_id}/confirm-join -> SSE Incoming Ring!
+  // Dev Test: Trigger Real Invite Accept -> POST /api/v1/invites/{invite_id}/accept -> SSE Ring!
   const handleSimulateInviteAccepted = async (item: EmailInviteRecord) => {
     setConfirmingInviteId(item.invite_id);
     try {
-      const res = await confirmInviteJoin(item.invite_id, LOCAL_USER_ID);
+      const res = await confirmInviteJoin(item.invite_id, LOCAL_USER_ID, item.accept_token);
       setDispatchPopoverOpen(false);
       if (res.ok) {
         if (res.call) {
@@ -1335,28 +1377,10 @@ export const TvClientApp: React.FC = () => {
             window.setTimeout(() => presentIncomingCall(confirmedCall, true), 550);
           }
         }
-        showToast(`${item.name} accepted your invite — ringing you now`);
-        return;
+        showToast(`Dev Test: ${item.name} accepted invite — ringing via SSE`);
+      } else {
+        showToast('Backend unreachable — could not trigger invite accept');
       }
-
-      // Graceful fallback if backend confirm-join endpoint is not reachable
-      const known = FOUNDER_BY_KEY[item.recipient_key];
-      const fallbackPerson: PlatformPerson = known
-        ? founderToPlatformPerson(known)
-        : {
-            key: item.recipient_key || `invite:${item.invite_id}`,
-            name: item.name,
-            role: item.org ? `Founder · ${item.org}` : 'Invited Builder',
-            org: item.org || 'Independent',
-            avatarUrl: '',
-            bio: `Accepted invite for "${selectedIdea.title}"`,
-            matchPct: 95,
-            passedChecks: 9,
-            totalChecks: 10,
-            reasons: ['Accepted multi-channel outreach invite'],
-            fromBackend: false,
-          };
-      await handleSimulateCall(fallbackPerson);
     } finally {
       setConfirmingInviteId(null);
     }
@@ -1393,13 +1417,13 @@ export const TvClientApp: React.FC = () => {
           fromBackend: Boolean(call.fromBackend),
         };
 
-    // Accepted incoming call means caller is already ringing us -> skip redundant email invite
     await startCallSession(matchedIdea, [participant], {
       existingCallId: call.callId,
       existingRoomId: call.roomId,
       skipEmailInvite: true,
+      startWebRtcTarget: call.callerKey,
     });
-    showToast(`Connected live voice with ${call.callerName} · Nostr E2EE active`);
+    showToast(`Accepted call with ${call.callerName} · WebRTC signaling started`);
   };
 
   const handleDeclineIncoming = async (call: IncomingCallPayload) => {
@@ -1410,7 +1434,7 @@ export const TvClientApp: React.FC = () => {
     showToast(`Declined call from ${call.callerName}`);
   };
 
-  // ---------------- Global Pointer Drag (Stage or Right-Rail Avatar -> Danmaku Pill) ----------------
+  // ---------------- Global Pointer Drag ----------------
   const startStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screenState !== 'broadcast') return;
     if ((e.target as HTMLElement).closest('button, a, input')) return;
@@ -1466,7 +1490,7 @@ export const TvClientApp: React.FC = () => {
             ? draggedPerson.person
             : fallbackMatchForIdea(found, 0)[0];
           void startCallSession(found, [guest]);
-          showToast(`Pulled ${guest.name} into "${found.title}"`);
+          showToast(`Opened live room with ${guest.name} on "${found.title}"`);
         }
       }
     };
@@ -1481,14 +1505,13 @@ export const TvClientApp: React.FC = () => {
     };
   }, [dragState.active, dragState.targetIdeaId, ideas, showToast, startCallSession]);
 
-  // If user has not completed Step 01 (Sign In) + Step 02 (Name 1:1 Twin), render the couture 2-Step Gate
   if (!journeyProfile) {
     return (
       <OnboardingGate
         onComplete={(profile) => {
           setJourneyProfile(profile);
           setTwinName(profile.name);
-          showToast(`${profile.name} is live — welcome to LokaChat`);
+          showToast(`${profile.name} persisted to SQLite — welcome to LokaChat`);
         }}
       />
     );
@@ -1509,36 +1532,46 @@ export const TvClientApp: React.FC = () => {
         ? firstNameOf(curatedRoundtable[1].name)
         : 'Real Builders';
 
-  // Reusable Outreach Progress Capsule + Popover (rendered in BOTH Call Room & Broadcast!)
+  const webrtcLabel = formatWebRtcLabel(webrtcState);
+  const wqtTooltip = worldModelSummary
+    ? `Compiled W(q,t) · ${worldModelSummary.entity_count} entities · ${worldModelSummary.relation_count} relations · Ω v${worldModelSummary.omega_version || '1.0'} · ${worldManifestHash}`
+    : worldManifestHash;
+
+  // Honest Outreach Capsule + Popover (never claims unsent emails were sent!)
   const renderOutreachCapsule = (placement: 'call' | 'broadcast') => {
     if (dispatchState.status === 'idle') return null;
+    const anySent = isEmailActuallySent(dispatchState.deliveryStatus);
     return (
       <div className={`tv-dispatch-wrap is-${placement}`}>
         <button
           type="button"
-          className={`tv-dispatch-capsule ${dispatchState.status === 'sent' ? 'is-sent' : 'is-sending'}`}
+          className={`tv-dispatch-capsule ${anySent ? 'is-sent' : 'is-queued'}`}
           onClick={() => setDispatchPopoverOpen((o) => !o)}
-          title="Continuously reaching out — we’ll ring you live the moment they accept"
+          title={
+            anySent
+              ? 'Email outreach dispatched — inspect reachability & copy'
+              : 'Queued locally — configure RESEND_API_KEY or SMTP_HOST for live email sending, or copy invite manually'
+          }
         >
           {dispatchState.status === 'sending' ? (
             <>
               <span className="tv-micro-spinner" aria-hidden="true" />
-              <span>Starting multi-channel outreach…</span>
+              <span>Preparing multi-channel outreach…</span>
             </>
           ) : (
             <>
-              <span className="tv-dot-live" />
+              <span className={anySent ? 'tv-dot-live' : 'tv-dot-muted'} />
               <IconMail size={12} />
               <span>{formatOutreachCapsuleText(dispatchState)}</span>
             </>
           )}
         </button>
 
-        {dispatchPopoverOpen && dispatchState.status === 'sent' && (
+        {dispatchPopoverOpen && dispatchState.status === 'done' && (
           <div className="tv-dispatch-popover" role="dialog" aria-label="Outreach Progress Details">
             <div className="tv-dispatch-pop-head">
               <div className="tv-row-between">
-                <strong>Continuous Outreach · Ring on Accept</strong>
+                <strong>Outreach Reachability &amp; Invites</strong>
                 <button
                   type="button"
                   className="tv-icon-btn"
@@ -1549,7 +1582,9 @@ export const TvClientApp: React.FC = () => {
                 </button>
               </div>
               <div className="tv-dispatch-subject">
-                Auto-following up across best channels. The moment anyone accepts, LokaChat will ring you live.
+                {anySent
+                  ? 'Live email dispatched. You will receive an incoming call notification as soon as they accept.'
+                  : 'Queued · No email key configured (set RESEND_API_KEY or SMTP_HOST in backend .env, or click Copy to send manually).'}
               </div>
             </div>
 
@@ -1565,6 +1600,7 @@ export const TvClientApp: React.FC = () => {
                       ? item.linkedin_dm
                       : `Subject: ${item.subject}\n\n${item.body_preview}`;
                 const isConfirming = confirmingInviteId === item.invite_id;
+                const itemSent = isEmailActuallySent(item.delivery_status);
                 return (
                   <div key={`${item.email}-${idx}`} className="tv-dispatch-card">
                     <div className="tv-dispatch-row-head">
@@ -1572,6 +1608,9 @@ export const TvClientApp: React.FC = () => {
                         <div className="tv-dispatch-name">
                           <strong>{item.name}</strong>
                           {item.org && <span>{item.org}</span>}
+                          <span className={itemSent ? 'tv-verified-pill' : 'tv-queued-pill'}>
+                            {itemSent ? 'Email sent' : 'Queued · No email key'}
+                          </span>
                         </div>
                         <div className="tv-dispatch-email">{item.email}</div>
                       </div>
@@ -1580,19 +1619,18 @@ export const TvClientApp: React.FC = () => {
                         className="tv-btn-ghost tv-btn-xs"
                         disabled={isConfirming}
                         onClick={() => void handleSimulateInviteAccepted(item)}
-                        title={`Simulate ${item.name} accepting invite and ringing you via SSE`}
+                        title="Dev test: call POST /api/v1/invites/{id}/accept to trigger live SSE ring"
                       >
                         <IconPhone size={11} />
-                        <span>{isConfirming ? 'Ringing…' : 'Simulate Accepted → Ring Now'}</span>
+                        <span>{isConfirming ? 'Ringing…' : 'Dev Test: Trigger Accept & Ring'}</span>
                       </button>
                     </div>
 
-                    {/* 3-Channel Reach Rate Monochrome Comparison Bars */}
                     {item.channels.length > 0 && (
                       <div className="tv-reach-list">
                         {item.channels.map((ch) => {
                           const isBest = ch.channel === item.best_channel;
-                          const isEmailAuto = ch.channel === 'email';
+                          const isEmail = ch.channel === 'email';
                           return (
                             <div
                               key={ch.channel}
@@ -1605,8 +1643,10 @@ export const TvClientApp: React.FC = () => {
                                 <span className="tv-reach-tag">
                                   {isBest
                                     ? 'Best'
-                                    : isEmailAuto
-                                      ? 'Auto-sent'
+                                    : isEmail
+                                      ? itemSent
+                                        ? 'Sent'
+                                        : 'Queued'
                                       : ch.available
                                         ? 'Ready'
                                         : 'No handle'}
@@ -1627,7 +1667,6 @@ export const TvClientApp: React.FC = () => {
                       </div>
                     )}
 
-                    {/* High-Conversion Peer Copy Switcher & Direct Channel Actions */}
                     <div className="tv-copy-pack">
                       <div className="tv-copy-pack-top">
                         <div className="tv-copy-tabs" role="tablist">
@@ -1692,13 +1731,6 @@ export const TvClientApp: React.FC = () => {
                       </div>
 
                       <div className="tv-copy-preview">{previewText}</div>
-
-                      {item.dual_send_email_fallback && (
-                        <div className="tv-copy-fallback-note">
-                          <span className="tv-dot-live" />
-                          <span>Email backup auto-dispatched</span>
-                        </div>
-                      )}
                     </div>
                   </div>
                 );
@@ -1771,8 +1803,8 @@ export const TvClientApp: React.FC = () => {
               className={`tv-status-dot-label ${apiConnected ? 'is-online' : 'is-offline'}`}
               title={
                 apiConnected
-                  ? `API Connected · loka-platform (${sseConnected ? 'SSE Live' : 'HTTP Ready'})`
-                  : 'Offline Mode · Local verified catalog active'
+                  ? `API Connected · loka-platform SQLite WAL (${sseConnected ? 'SSE Live' : 'HTTP Ready'})`
+                  : 'Offline · Start loka-platform on :8000'
               }
             >
               <span className={apiConnected ? 'tv-dot-live' : 'tv-dot-muted'} />
@@ -1790,15 +1822,15 @@ export const TvClientApp: React.FC = () => {
             </button>
           </div>
 
-          {/* 5 Pure Ceramic Circular Icon Buttons (Unified 15.5px optical geometry) */}
+          {/* 5 Pure Ceramic Circular Icon Buttons */}
           <div className="tv-toolbar">
             <button
               type="button"
               className="tv-icon-circle"
               onClick={() => void handleSimulateCall()}
-              title="Simulate Incoming Call"
-              aria-label="Simulate Incoming Call"
-              data-tip="Simulate Call"
+              title="Trigger Live SSE Incoming Call"
+              aria-label="Trigger Live SSE Incoming Call"
+              data-tip="Test Call"
             >
               <IconBell size={15.5} />
             </button>
@@ -1822,11 +1854,12 @@ export const TvClientApp: React.FC = () => {
               type="button"
               className="tv-icon-circle"
               onClick={() => setActiveModal('models')}
-              title="Models & API"
+              title="Models & API · Live Integrations"
               aria-label="Models & API"
               data-tip="Models & API"
             >
               <IconZap size={15.5} />
+              {Boolean(byokConfig.provider) && <span className="tv-icon-live-pip" aria-hidden="true" />}
             </button>
 
             <button
@@ -1860,7 +1893,6 @@ export const TvClientApp: React.FC = () => {
 
         {/* ======================== MAIN 2-COLUMN WORKSPACE ======================== */}
         <div className="tv-body">
-          {/* ---------------- CENTER PORCELAIN OPTICAL SCREEN ---------------- */}
           <section
             className={`tv-screen ${dragState.active ? 'is-dragging' : ''}`}
             onPointerDown={startStagePointerDown}
@@ -1889,18 +1921,16 @@ export const TvClientApp: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Persistent Outreach Progress Capsule on Broadcast */}
                 {renderOutreachCapsule('broadcast')}
 
-                {/* Hangup Twin-Training Summary Card (shown cleanly right after End & Save) */}
                 {hangupSummary && (
                   <div className="tv-call-summary-card" role="status">
                     <div className="tv-call-summary-left">
                       <span className="tv-verified-pill">
                         <IconCheck size={11} />
                         <span>
-                          Trained into {hangupSummary.twinName} (+{hangupSummary.totalAdded}{' '}
-                          conclusions · Yours + Twin&apos;s)
+                          Persisted to {hangupSummary.twinName} (+{hangupSummary.totalAdded}{' '}
+                          conclusions in SQLite)
                         </span>
                       </span>
                       <span className="tv-call-summary-topic">{hangupSummary.topic}</span>
@@ -1909,13 +1939,10 @@ export const TvClientApp: React.FC = () => {
                       <button
                         type="button"
                         className="tv-btn-ghost tv-btn-xs"
-                        onClick={() => {
-                          setSourcesModalTab('training');
-                          setActiveModal('sources');
-                        }}
+                        onClick={() => openTwinCenter('training')}
                       >
                         <IconBook size={12} />
-                        <span>View Twin Training</span>
+                        <span>View Training</span>
                       </button>
                       <button
                         type="button"
@@ -2063,7 +2090,7 @@ export const TvClientApp: React.FC = () => {
               </div>
             )}
 
-            {/* ================= STATE 2: FOCUS + DUAL MODE (LEGENDS vs REAL BUILDERS) ================= */}
+            {/* ================= STATE 2: FOCUS + AI-CURATED ROUNDTABLE ================= */}
             {screenState === 'focus' && selectedIdea && (
               <div className="tv-stage tv-stage-focus">
                 <div className="tv-stage-nav">
@@ -2081,7 +2108,6 @@ export const TvClientApp: React.FC = () => {
                 </div>
 
                 <div className="tv-focus-scroll">
-                  {/* Upper Half: Title + 3-Part Moonshot Dossier */}
                   <div className="tv-focus-hero">
                     <h1>{selectedIdea.title}</h1>
                     <p>{selectedIdea.hook}</p>
@@ -2102,7 +2128,6 @@ export const TvClientApp: React.FC = () => {
                     </article>
                   </div>
 
-                  {/* Lower Half: Unified AI-Curated Roundtable (1 Legend + 2 Real Builders) */}
                   <div className="tv-inline-match">
                     <div className="tv-inline-match-head">
                       <div className="tv-inline-match-title">
@@ -2147,7 +2172,6 @@ export const TvClientApp: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Silver-Ink Photon Bridge: You · Twin — Legend — Real Builders */}
                     <div className="tv-bridge-strip">
                       <svg
                         className="tv-photon-svg"
@@ -2176,7 +2200,6 @@ export const TvClientApp: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Unified 3-Card AI-Curated Roundtable Grid */}
                     <div className="tv-builder-grid">
                       {(matchLoading ? [primaryLegendForIdea, 1, 2] : curatedRoundtable).map(
                         (item, idx) => {
@@ -2247,7 +2270,7 @@ export const TvClientApp: React.FC = () => {
                                     type="button"
                                     className="tv-btn-ghost tv-btn-xs"
                                     onClick={() => void handleSimulateCall(person)}
-                                    title={`Have ${person.name} ring you via SSE`}
+                                    title={`Trigger live SSE ring from ${person.name}`}
                                   >
                                     <IconBell size={12} />
                                     <span>Ring</span>
@@ -2264,7 +2287,7 @@ export const TvClientApp: React.FC = () => {
               </div>
             )}
 
-            {/* ================= STATE 3: CALL (Live Voice Gravity Soundstage) ================= */}
+            {/* ================= STATE 3: CALL (SQLite Room + W(q,t) + Real LLM + WebRTC) ================= */}
             {screenState === 'call' && selectedIdea && (
               <div className="tv-stage tv-stage-call">
                 <div className="tv-stage-nav">
@@ -2272,10 +2295,25 @@ export const TvClientApp: React.FC = () => {
                     <span className="tv-dot-live" />
                     <strong>{selectedIdea.title}</strong>
                     <span className="tv-call-timer">{formatElapsed(callElapsedSec)}</span>
+
+                    {/* Real Compiled World Model W(q,t) Manifest Hash Pill */}
+                    {worldManifestHash && (
+                      <span className="tv-wqt-badge" title={wqtTooltip}>
+                        W(q,t) · {worldManifestHash.slice(0, 8)}
+                      </span>
+                    )}
+
+                    {/* Real WebRTC Signaling State Pill */}
+                    {webrtcLabel && (
+                      <span
+                        className={`tv-webrtc-pill ${webrtcState === 'audio_connected' ? 'is-live' : ''}`}
+                      >
+                        {webrtcLabel}
+                      </span>
+                    )}
                   </div>
 
                   <div className="tv-call-right-meta">
-                    {/* Independent Mic Hardware Toggle (Mic On / Mic Off) */}
                     <button
                       type="button"
                       className={`tv-hw-toggle ${micListening ? 'is-mic-on' : 'is-off'}`}
@@ -2291,14 +2329,14 @@ export const TvClientApp: React.FC = () => {
                       <span>{micListening ? 'Mic On' : 'Mic Off'}</span>
                     </button>
 
-                    {/* Independent Speaker Hardware Toggle (Sound On / Muted) */}
                     <button
                       type="button"
                       className={`tv-hw-toggle ${voiceLive ? 'is-sound-on' : 'is-off'}`}
                       onClick={() => {
                         const next = !voiceLive;
+                        if (!next) stopAllActiveAudio();
                         voiceEngine.setEnabled(next);
-                        showToast(next ? 'Sound On — natural voices active' : 'Muted');
+                        showToast(next ? 'Sound On — neural / natural voice ready' : 'Muted');
                       }}
                       title={voiceLive ? 'Mute room voices immediately' : 'Unmute room voices'}
                     >
@@ -2339,19 +2377,46 @@ export const TvClientApp: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Gravity Soundstage Main Body */}
                 <div className={`tv-soundstage ${transcriptOpen ? 'has-transcript' : ''}`}>
-                  {/* Continuous Multi-Channel Outreach Progress Capsule */}
                   {renderOutreachCapsule('call')}
 
+                  {/* Honest 503 LLM_NOT_CONFIGURED / Error Banner (Zero Fake Replies!) */}
+                  {llmError && (
+                    <div className="tv-llm-error-banner" role="alert">
+                      <div className="tv-llm-error-copy">
+                        <IconCpu size={14} />
+                        <span>
+                          {llmError.code === 'LLM_NOT_CONFIGURED'
+                            ? 'No live LLM connected — Add your API key in Models & API (OpenAI / Anthropic / Gemini / OpenRouter) or start local Ollama.'
+                            : llmError.detail}
+                        </span>
+                      </div>
+                      <div className="tv-llm-error-actions">
+                        <button
+                          type="button"
+                          className="tv-btn-primary tv-btn-xs"
+                          onClick={() => setActiveModal('models')}
+                        >
+                          <IconZap size={11} />
+                          <span>Connect Model</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-xs"
+                          onClick={() => void handleSendCallMessage(undefined, llmError.lastUserText)}
+                        >
+                          <IconRefresh size={11} />
+                          <span>Retry</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="tv-gravity-arena">
-                    <div
-                      className="tv-gravity-orbit tv-gravity-orbit-outer"
-                      aria-hidden="true"
-                    />
+                    <div className="tv-gravity-orbit tv-gravity-orbit-outer" aria-hidden="true" />
                     <div className="tv-gravity-orbit tv-gravity-orbit-mid" aria-hidden="true" />
 
-                    {/* Left Orbit Guest / 1:1 AI Twin (Clickable -> My Twin Center) */}
+                    {/* Left Orbit: Clickable 1:1 AI Twin */}
                     <div className="tv-orbit-side tv-orbit-left">
                       <button
                         type="button"
@@ -2372,12 +2437,12 @@ export const TvClientApp: React.FC = () => {
                     <div className="tv-orbit-center">
                       <ParticleOrb
                         size={104}
-                        speaking={Boolean(speakingSpeaker || micListening)}
+                        speaking={Boolean(speakingSpeaker || micListening || llmThinking)}
                         label={`${twinName} Encrypted Voice Core`}
                       />
                     </div>
 
-                    {/* Right Orbit Guests (Real Round-Avatar Pulses or Legends) */}
+                    {/* Right Orbit Guests */}
                     <div className="tv-orbit-side tv-orbit-right">
                       {callParticipants.length > 0 ? (
                         callParticipants.map((p) => (
@@ -2417,7 +2482,11 @@ export const TvClientApp: React.FC = () => {
                   {/* Centerpiece Live Caption OR Expanded Full Encrypted Transcript */}
                   {!transcriptOpen ? (
                     <div className="tv-live-caption" aria-live="polite">
-                      {latestMessage ? (
+                      {llmThinking ? (
+                        <p className="tv-live-caption-text is-idle">
+                          Waiting for live LLM response…
+                        </p>
+                      ) : latestMessage ? (
                         <>
                           <div className="tv-live-caption-meta">
                             {speakingSpeaker && (
@@ -2429,38 +2498,58 @@ export const TvClientApp: React.FC = () => {
                             <strong>{latestMessage.senderName}</strong>
                             <span>·</span>
                             <span>{latestMessage.senderRole}</span>
+                            {latestMessage.provider && latestMessage.model && (
+                              <span className="tv-msg-model-tag">
+                                {latestMessage.provider} · {latestMessage.model}
+                                {typeof latestMessage.latencyMs === 'number'
+                                  ? ` · ${latestMessage.latencyMs}ms`
+                                  : ''}
+                              </span>
+                            )}
                             <span className="tv-live-caption-seal">
                               <IconLock size={10} />
-                              {latestMessage.backendVerified ? 'Verified' : 'AES-256-GCM'}
+                              {latestMessage.backendVerified ? 'SQLite Verified' : 'AES-256-GCM'}
                             </span>
                           </div>
                           <p className="tv-live-caption-text">“{latestMessage.text}”</p>
                         </>
                       ) : (
                         <p className="tv-live-caption-text is-idle">
-                          Opening live voice roundtable…
+                          SQLite room active{worldManifestHash ? ` · W(q,t) ${worldManifestHash.slice(0, 8)} compiled` : ''}. Speak or type below to start a real LLM turn.
                         </p>
                       )}
                     </div>
                   ) : (
                     <div className="tv-call-feed" ref={chatScrollRef}>
-                      {callMessages.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className={`tv-msg ${msg.isUser ? 'is-user' : 'is-peer'}`}
-                        >
-                          <div className="tv-msg-meta">
-                            <strong>{msg.senderName}</strong>
-                            <span>{msg.senderRole}</span>
-                            <span className="tv-msg-time">{msg.timestamp}</span>
-                            <span className="tv-msg-seal">
-                              <IconLock size={10} />
-                              {msg.backendVerified ? 'Backend Verified ✓' : 'AES-256-GCM Sealed'}
-                            </span>
-                          </div>
-                          <p>{msg.text}</p>
+                      {callMessages.length === 0 ? (
+                        <div className="tv-empty-box">
+                          No messages yet. Speak or type below to invoke the live LLM gateway.
                         </div>
-                      ))}
+                      ) : (
+                        callMessages.map((msg) => (
+                          <div
+                            key={msg.id}
+                            className={`tv-msg ${msg.isUser ? 'is-user' : 'is-peer'}`}
+                          >
+                            <div className="tv-msg-meta">
+                              <strong>{msg.senderName}</strong>
+                              <span>{msg.senderRole}</span>
+                              <span className="tv-msg-time">{msg.timestamp}</span>
+                              {msg.provider && msg.model && (
+                                <span className="tv-msg-model-tag">
+                                  {msg.provider} · {msg.model}
+                                  {typeof msg.latencyMs === 'number' ? ` · ${msg.latencyMs}ms` : ''}
+                                </span>
+                              )}
+                              <span className="tv-msg-seal">
+                                <IconLock size={10} />
+                                {msg.backendVerified ? 'SQLite Persisted' : 'AES-256-GCM'}
+                              </span>
+                            </div>
+                            <p>{msg.text}</p>
+                          </div>
+                        ))
+                      )}
                     </div>
                   )}
                 </div>
@@ -2476,6 +2565,7 @@ export const TvClientApp: React.FC = () => {
                       key={prompt}
                       type="button"
                       className="tv-prompt-chip"
+                      disabled={llmThinking}
                       onClick={() => void handleSendCallMessage(undefined, prompt)}
                     >
                       {prompt}
@@ -2500,17 +2590,20 @@ export const TvClientApp: React.FC = () => {
                   <input
                     type="text"
                     className="tv-composer-input"
+                    disabled={llmThinking}
                     placeholder={
-                      micListening
-                        ? 'Listening to your voice… speak naturally'
-                        : 'Click Mic, hold Space, or type — automatically seals & trains your Twin…'
+                      llmThinking
+                        ? 'Waiting for live LLM reply…'
+                        : micListening
+                          ? 'Listening to your voice… speak naturally'
+                          : 'Click Mic, hold Space, or type — calls live LLM & seals with Nostr E2EE…'
                     }
                     value={callInput}
                     onChange={(e) => setCallInput(e.target.value)}
                   />
-                  <button type="submit" className="tv-btn-primary">
+                  <button type="submit" className="tv-btn-primary" disabled={llmThinking}>
                     <IconSend size={13} />
-                    <span>Seal &amp; Send</span>
+                    <span>{llmThinking ? 'Thinking…' : 'Seal & Send'}</span>
                   </button>
                 </form>
               </div>
@@ -2519,12 +2612,11 @@ export const TvClientApp: React.FC = () => {
 
           {/* ---------------- RIGHT 74px ULTRA-SLIM CIRCULAR AVATAR RAIL ---------------- */}
           <aside className="tv-rail" aria-label="Verified Builders Rail">
-            {/* Top Search 2,181 Builders Round Button */}
             <button
               type="button"
               className="tv-rail-action"
               onClick={() => setActiveModal('directory')}
-              title={`Search ${corpusCount.toLocaleString()} Verified Builders`}
+              title={`Search Legends, GitHub Agents & ${corpusCount.toLocaleString()} Builders`}
               aria-label={`Search ${corpusCount.toLocaleString()} Builders`}
             >
               <IconSearch size={15} />
@@ -2533,7 +2625,6 @@ export const TvClientApp: React.FC = () => {
               </span>
             </button>
 
-            {/* Golden 7 Circular 46px Avatars: 5 Legendary Minds + 2 Featured Real Founders */}
             <div className="tv-rail-avatars">
               {railRoster.map((item) => (
                 <button
@@ -2573,13 +2664,12 @@ export const TvClientApp: React.FC = () => {
               ))}
             </div>
 
-            {/* Bottom Mystery Box Blind-Ring Round Button */}
             <button
               type="button"
               className="tv-rail-action tv-rail-dice"
               onClick={() => void handleSimulateCall()}
-              title="Mystery Call · Random verified builder rings you"
-              aria-label="Mystery Call"
+              title="Trigger Live SSE Call · Random verified builder rings you"
+              aria-label="Test Incoming Call"
             >
               <IconDice size={15.5} />
             </button>
@@ -2601,14 +2691,18 @@ export const TvClientApp: React.FC = () => {
         initialSourcesTab={sourcesModalTab}
         trainingEntries={trainingEntries}
         scopes={scopes}
-        onToggleScope={handleToggleScope}
+        actions={actionGrants}
+        onUpdatePermissions={handleUpdatePermissions}
         corpusCount={corpusCount}
         apiConnected={apiConnected}
         onPullPersonIntoCall={(person) => void startCallSession(selectedIdea, [person])}
+        onByokUpdated={(cfg) => {
+          setByokConfig(cfg);
+          setLlmError(null);
+        }}
         onToast={showToast}
       />
 
-      {/* Minimalist Obsidian Pill Toast */}
       {toast && (
         <div className="tv-toast" role="status" aria-live="polite">
           {toast}

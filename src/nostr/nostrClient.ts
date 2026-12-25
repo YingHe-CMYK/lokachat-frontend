@@ -48,6 +48,8 @@ export interface NostrEventRecord {
   cipherName: string;
   sigMode: string;
   backendVerified: boolean;
+  backendPersisted: boolean;
+  relayAckCount: number;
   relayStatus: 'vault' | 'synced' | 'relay-ok';
 }
 
@@ -568,6 +570,90 @@ class NostrClientEngine {
     return { ok: true, sigMode: snap.sigMode };
   }
 
+  /**
+   * Attempt real browser WebSocket publish of NIP-01 ["EVENT", signedEvent] to each enabled relay,
+   * awaiting ["OK", eventId, true/false, message] honestly without ever fabricating relay acks.
+   */
+  private async publishToRelays(signedEvent: {
+    id: string;
+    pubkey: string;
+    created_at: number;
+    kind: number;
+    tags: string[][];
+    content: string;
+    sig: string;
+  }): Promise<number> {
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return 0;
+    const enabledRelays = this.config.relays.filter((r) => r.enabled);
+    if (enabledRelays.length === 0) return 0;
+
+    const timeoutMs = Math.min(3500, Math.max(1500, this.config.relayTimeoutMs || 2800));
+    const publishOne = (relay: NostrRelayConfig): Promise<boolean> =>
+      new Promise((resolve) => {
+        let settled = false;
+        let ws: WebSocket | null = null;
+        const finish = (ok: boolean, status: NostrRelayConfig['lastStatus'], msg: string) => {
+          if (settled) return;
+          settled = true;
+          relay.lastStatus = status;
+          relay.lastMessage = msg;
+          relay.lastUpdatedAt = Date.now();
+          if (ws) {
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
+          }
+          resolve(ok);
+        };
+        const timer = window.setTimeout(() => finish(false, 'error', 'Relay OK timeout'), timeoutMs);
+        try {
+          relay.lastStatus = 'connecting';
+          ws = new WebSocket(relay.url);
+          ws.onopen = () => {
+            try {
+              ws?.send(JSON.stringify(['EVENT', signedEvent]));
+            } catch {
+              window.clearTimeout(timer);
+              finish(false, 'error', 'Send failed');
+            }
+          };
+          ws.onmessage = (ev) => {
+            try {
+              const frame = JSON.parse(String(ev.data)) as unknown[];
+              if (Array.isArray(frame) && frame[0] === 'OK' && frame[1] === signedEvent.id) {
+                window.clearTimeout(timer);
+                const accepted = Boolean(frame[2]);
+                const reason = typeof frame[3] === 'string' && frame[3] ? frame[3] : accepted ? 'Accepted' : 'Rejected by relay';
+                finish(accepted, accepted ? 'ok' : 'error', reason);
+              }
+            } catch {
+              // ignore non-OK frames
+            }
+          };
+          ws.onerror = () => {
+            window.clearTimeout(timer);
+            finish(false, 'error', 'WebSocket connection failed');
+          };
+          ws.onclose = () => {
+            if (!settled) {
+              window.clearTimeout(timer);
+              finish(false, 'error', 'Closed before OK');
+            }
+          };
+        } catch {
+          window.clearTimeout(timer);
+          finish(false, 'error', 'WebSocket init error');
+        }
+      });
+
+    const results = await Promise.all(enabledRelays.map(publishOne));
+    this.persistConfig();
+    this.emit('relays-changed', this.config.relays);
+    return results.filter(Boolean).length;
+  }
+
   public async saveEncryptedMessage(input: SaveEncryptedMessageInput): Promise<NostrEventRecord> {
     await this.ensureReady();
     let pubkey = this.nip07Pubkey || this.pubkeyHex;
@@ -619,21 +705,32 @@ class NostrClientEngine {
 
     const npub = encodeNpub(pubkey);
 
-    // Sync to loka-platform backend automatically
-    const backendRes = await publishNostrEvent({
+    const signedEvent = {
       id: eventId,
       pubkey,
-      npub,
       created_at: createdAt,
       kind: this.config.eventKind,
       tags,
       content: ciphertext,
       sig,
-      room_id: input.roomId,
-      sender_name: input.senderName,
-      cipher: cipherName,
-      sig_mode: sigMode,
-    });
+    };
+
+    // Sync to loka-platform SQLite backend AND attempt real WebSocket publish to configured Nostr relays
+    const [backendRes, relayAckCount] = await Promise.all([
+      publishNostrEvent({
+        ...signedEvent,
+        npub,
+        room_id: input.roomId,
+        sender_name: input.senderName,
+        cipher: cipherName,
+        sig_mode: sigMode,
+      }),
+      this.publishToRelays(signedEvent),
+    ]);
+
+    const backendPersisted = Boolean(backendRes.ok);
+    const relayStatus: NostrEventRecord['relayStatus'] =
+      relayAckCount > 0 ? 'relay-ok' : backendPersisted ? 'synced' : 'vault';
 
     const record: NostrEventRecord = {
       id: eventId,
@@ -650,7 +747,9 @@ class NostrClientEngine {
       cipherName,
       sigMode,
       backendVerified: backendRes.ok && backendRes.verified,
-      relayStatus: backendRes.ok ? 'synced' : 'vault',
+      backendPersisted,
+      relayAckCount,
+      relayStatus,
     };
 
     this.vault = [record, ...this.vault].slice(0, this.config.maxVaultSize);

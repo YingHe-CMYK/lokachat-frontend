@@ -3927,3 +3927,203 @@ a.tv-dispatch-ext-link:hover {
   color: var(--tv-text-muted);
   word-break: break-all;
 }
+
+/* ============================================================================
+ * Real Backend Integrations, W(q,t) Hash, WebRTC Pill, Honest LLM/Queue States
+ * ============================================================================ */
+.tv-wqt-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #F4F6FA;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  font-family: var(--tv-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--tv-text);
+  white-space: nowrap;
+}
+
+.tv-webrtc-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #FAFBFD;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--tv-text-muted);
+  white-space: nowrap;
+}
+.tv-webrtc-pill.is-live {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #047857;
+  font-weight: 600;
+}
+
+.tv-llm-error-banner {
+  width: 100%;
+  max-width: 680px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tv-llm-error-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--tv-text);
+  flex: 1;
+  min-width: 200px;
+}
+.tv-llm-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tv-msg-model-tag {
+  font-family: var(--tv-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ECEEF2;
+  color: var(--tv-text-muted);
+}
+
+.tv-queued-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ECEEF2;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: var(--tv-text-muted);
+  white-space: nowrap;
+}
+
+.tv-danger-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEF2F2;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #B91C1C;
+  white-space: nowrap;
+}
+
+.tv-onboard-dev-notice {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #FAFBFD;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tv-text-muted);
+}
+.tv-onboard-dev-notice.is-sent {
+  background: #F4FBF8;
+  border-color: rgba(16, 185, 129, 0.25);
+  color: #065F46;
+}
+.tv-onboard-dev-notice code {
+  font-family: var(--tv-mono);
+  font-size: 10.5px;
+  color: var(--tv-text);
+  background: #ECEEF2;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.tv-integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.tv-int-cell {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tv-int-cell span {
+  font-size: 11px;
+  color: var(--tv-text-dim);
+}
+.tv-int-cell strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tv-text);
+}
+.tv-int-cell strong.is-ok {
+  color: #047857;
+}
+.tv-int-cell strong.is-off {
+  color: var(--tv-text-muted);
+}
+
+.tv-commitment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tv-commitment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tv-commitment-row {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 11px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tv-commitment-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.tv-commitment-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tv-text);
+}
+.tv-commitment-crit {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--tv-text-muted);
+}
+.tv-commitment-hash {
+  font-family: var(--tv-mono);
+  font-size: 10.5px;
+  color: var(--tv-text-dim);
+}

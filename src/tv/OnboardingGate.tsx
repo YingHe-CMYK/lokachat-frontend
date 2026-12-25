@@ -4,11 +4,13 @@ import {
   updateAuthTwin,
   verifyAuthCode,
 } from '../api/platform';
+import { nostrClient } from '../nostr/nostrClient';
 import {
   IconArrowRight,
   IconCheck,
   IconLock,
   IconMail,
+  IconRefresh,
   IconSpark,
   LokaBrandMark,
 } from './Icons';
@@ -23,7 +25,7 @@ export interface LokaJourneyProfile {
   name: string; // 1:1 Twin name (compatible with ExperienceIdentity.tsx)
   twinId?: string;
   sessionToken?: string;
-  identityMode?: 'platform' | 'local' | 'privy';
+  identityMode?: 'platform' | 'privy';
   onboardedAt?: number;
 }
 
@@ -43,7 +45,7 @@ export function readJourneyProfile(): LokaJourneyProfile | null {
         name: parsed.name.trim(),
         twinId: typeof parsed.twinId === 'string' ? parsed.twinId : undefined,
         sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
-        identityMode: parsed.identityMode || 'platform',
+        identityMode: parsed.identityMode === 'privy' ? 'privy' : 'platform',
         onboardedAt: typeof parsed.onboardedAt === 'number' ? parsed.onboardedAt : Date.now(),
       };
     }
@@ -83,7 +85,6 @@ interface OnboardingGateProps {
 }
 
 export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) => {
-  // Check if user already signed in (has accountId) but hasn't named their Twin yet
   const [step, setStep] = useState<1 | 2>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -113,9 +114,10 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [codeFromBackend, setCodeFromBackend] = useState(true);
+  const [deliveryStatus, setDeliveryStatus] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [backendUnreachable, setBackendUnreachable] = useState(false);
   const [privyReady, setPrivyReady] = useState(false);
 
   // Verified session data carried into Step 2
@@ -124,7 +126,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     email: string;
     username?: string;
     sessionToken?: string;
-    identityMode: 'platform' | 'local';
   } | null>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -136,7 +137,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             email: parsed.email || '',
             username: parsed.username,
             sessionToken: parsed.sessionToken,
-            identityMode: parsed.identityMode === 'local' ? 'local' : 'platform',
           };
         }
       }
@@ -156,7 +156,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
   });
 
-  // Check if Privy cloud auth is configured (/api/config -> { ready: true })
   useEffect(() => {
     let alive = true;
     fetch('/api/config')
@@ -166,16 +165,14 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           setPrivyReady(true);
         }
       })
-      .catch(() => {
-        // leave false
-      });
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
 
-  const handleSendCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendCode = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const cleanEmail = email.trim();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setError('Please enter a valid email address.');
@@ -183,15 +180,17 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
       const res = await sendAuthCode(cleanEmail);
       if (!res.ok) {
-        setError(res.message || 'Could not send verification code. Please retry.');
+        setBackendUnreachable(!res.fromBackend);
+        setError(res.error || 'Could not send verification code. Please retry.');
         return;
       }
       setCodeSent(true);
       setDevCode(res.devCode || null);
-      setCodeFromBackend(res.fromBackend);
+      setDeliveryStatus(res.deliveryStatus || '');
     } finally {
       setBusy(false);
     }
@@ -206,9 +205,13 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
-      const res = await verifyAuthCode(email, cleanCode);
+      await nostrClient.ensureReady();
+      const nostrPubkey = nostrClient.getIdentity().pubkeyHex;
+      const res = await verifyAuthCode(email, cleanCode, nostrPubkey);
       if (!res.ok) {
+        setBackendUnreachable(!res.fromBackend);
         setError(res.error || 'Verification failed. Please retry.');
         return;
       }
@@ -217,11 +220,9 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
         email: res.email,
         username: res.username || res.email.split('@')[0],
         sessionToken: res.sessionToken,
-        identityMode: (res.fromBackend ? 'platform' : 'local') as 'platform' | 'local',
       };
       setVerifiedAccount(acct);
 
-      // Persist partial sign-in state immediately so Step 2 survives refresh
       try {
         window.localStorage.setItem(
           JOURNEY_STORAGE_KEY,
@@ -230,7 +231,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             email: acct.email,
             username: acct.username,
             sessionToken: acct.sessionToken,
-            identityMode: acct.identityMode,
+            identityMode: 'platform',
           }),
         );
       } catch {
@@ -253,29 +254,37 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       setError('Give your 1:1 AI Twin a name to continue.');
       return;
     }
+    if (!verifiedAccount?.accountId) {
+      setError('Session expired — please sign in again.');
+      setStep(1);
+      return;
+    }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
-      const acct = verifiedAccount || {
-        accountId: `local_${Date.now().toString(36)}`,
-        email: email.trim() || 'founder@lokachat.ai',
-        username: (email.trim() || 'founder').split('@')[0],
-        identityMode: 'local' as const,
-      };
+      await nostrClient.ensureReady();
+      const nostrPubkey = nostrClient.getIdentity().pubkeyHex;
       const res = await updateAuthTwin(cleanName, {
-        sessionToken: acct.sessionToken,
-        accountId: acct.accountId,
-        email: acct.email,
+        sessionToken: verifiedAccount.sessionToken,
+        accountId: verifiedAccount.accountId,
+        email: verifiedAccount.email,
+        nostrPubkey,
       });
+      if (!res.ok) {
+        setBackendUnreachable(!res.fromBackend);
+        setError(res.error || 'Could not persist Twin name to backend.');
+        return;
+      }
 
       const finalProfile: LokaJourneyProfile = {
-        accountId: res.accountId || acct.accountId,
-        email: acct.email,
-        username: acct.username,
+        accountId: res.accountId || verifiedAccount.accountId,
+        email: verifiedAccount.email,
+        username: verifiedAccount.username,
         name: res.twinName || cleanName,
         twinId: res.twinId,
-        sessionToken: acct.sessionToken,
-        identityMode: acct.identityMode,
+        sessionToken: verifiedAccount.sessionToken,
+        identityMode: 'platform',
         onboardedAt: Date.now(),
       };
       writeJourneyProfile(finalProfile);
@@ -287,6 +296,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
   const previewName = twinDraft.trim() || 'Your Twin';
   const previewMonogram = previewName.slice(0, 2).toUpperCase();
+  const isDevModeDelivery = deliveryStatus === 'dev_mode_no_email_provider';
 
   return (
     <div className="tv-root tv-onboard-backdrop" data-tone="porcelain">
@@ -313,7 +323,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               <div className="tv-eyebrow">Step 01 · Sign In / Register</div>
               <h1>Claim your encrypted workspace.</h1>
               <p>
-                Sign in with your email to initialize your personal Nostr vault and create your 1:1 AI Twin.
+                Sign in with your email to create a SQLite-backed session and initialize your 1:1 AI Twin.
               </p>
             </div>
 
@@ -335,7 +345,19 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
                 {error && (
                   <div className="tv-onboard-error" role="alert">
-                    {error}
+                    <div className="tv-row-between">
+                      <span>{error}</span>
+                      {backendUnreachable && (
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-xs"
+                          onClick={() => void handleSendCode()}
+                        >
+                          <IconRefresh size={11} />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -356,12 +378,24 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                       setCodeSent(false);
                       setCode('');
                       setDevCode(null);
+                      setDeliveryStatus('');
                       setError('');
                     }}
                   >
                     Change
                   </button>
                 </div>
+
+                {isDevModeDelivery ? (
+                  <div className="tv-onboard-dev-notice">
+                    Local Dev Mode · No email provider configured (set <code>RESEND_API_KEY</code> or{' '}
+                    <code>SMTP_HOST</code> for real email delivery).
+                  </div>
+                ) : deliveryStatus ? (
+                  <div className="tv-onboard-dev-notice is-sent">
+                    Verification email sent via {deliveryStatus === 'sent_via_resend' ? 'Resend' : 'SMTP'}.
+                  </div>
+                ) : null}
 
                 <div className="tv-field">
                   <div className="tv-row-between">
@@ -374,11 +408,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                           setCode(devCode);
                           setError('');
                         }}
-                        title="Click to autofill verification code"
+                        title="Click to autofill dev verification code"
                       >
                         <IconSpark size={11} />
                         <span>
-                          {codeFromBackend ? 'Dev code' : 'Local code'}: <code>{devCode}</code>
+                          Dev code: <code>{devCode}</code>
                         </span>
                       </button>
                     )}
@@ -413,7 +447,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <div className="tv-onboard-foot">
               <span className="tv-onboard-trust">
                 <IconLock size={12} />
-                <span>Local AES-256-GCM &amp; Nostr E2EE ready</span>
+                <span>HMAC-SHA256 OTP · SQLite Bearer Session</span>
               </span>
               {privyReady && (
                 <a className="tv-link-subtle" href="/?identity">
@@ -435,12 +469,10 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               </p>
             </div>
 
-            {/* Centered 64px Fluid Particle Orb */}
             <div className="tv-onboard-orb-wrap">
               <ParticleOrb size={64} speaking={Boolean(twinDraft.trim())} label="Your 1:1 AI Twin Core" />
             </div>
 
-            {/* Live-Updating Porcelain Twin Nameplate Preview Card */}
             <div className="tv-twin-plate" aria-live="polite">
               <div className="tv-twin-plate-avatar">
                 <span>{previewMonogram}</span>
@@ -454,7 +486,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   </span>
                 </div>
                 <div className="tv-twin-plate-sub">
-                  Trained by {verifiedAccount?.email || email || 'you'} · Voice &amp; Nostr E2EE active
+                  Owned by {verifiedAccount?.email || email} · Persisted to SQLite
                 </div>
               </div>
             </div>
@@ -477,7 +509,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 />
               </label>
 
-              {/* Quick Inspiration Chips */}
               <div className="tv-onboard-chips" role="group" aria-label="Suggested twin names">
                 {TWIN_SUGGESTIONS.map((suggestion) => (
                   <button
