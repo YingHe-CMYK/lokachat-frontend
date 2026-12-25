@@ -458,6 +458,16 @@ export const PAIRED_FOUNDERS: FounderProfile[] = [
   },
 ];
 
+const ASSET_BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+const withBase = (url: string) => (url.startsWith('/portraits/') ? `${ASSET_BASE}${url.slice(1)}` : url);
+
+FEATURED_FOUNDERS.forEach((f) => {
+  f.avatarUrl = withBase(f.avatarUrl);
+});
+PAIRED_FOUNDERS.forEach((f) => {
+  f.avatarUrl = withBase(f.avatarUrl);
+});
+
 export const ALL_LOCAL_FOUNDERS: FounderProfile[] = [...FEATURED_FOUNDERS, ...PAIRED_FOUNDERS];
 
 export const FOUNDER_BY_KEY: Record<string, FounderProfile> = Object.fromEntries(

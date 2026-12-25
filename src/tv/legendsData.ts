@@ -46,6 +46,9 @@ export interface LegendProfile {
   respondToUser: (idea: IdeaItem, userText: string, twinName: string, trainedSnippet?: string) => string;
 }
 
+const ASSET_BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+const legendPortrait = (slug: string) => `${ASSET_BASE}legend-portraits/${slug}.jpg`;
+
 export const LEGENDS: LegendProfile[] = [
   {
     key: 'legend:einstein',
@@ -58,7 +61,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'Theoretical Physics',
     era: '1879–1955',
     initials: 'AE',
-    avatarUrl: '/legend-portraits/einstein.jpg',
+    avatarUrl: legendPortrait('einstein'),
     bio: 'Formulates unifying symmetries and ruthless thought experiments that collapse complex problems to their invariant core.',
     reasons: [
       'Identifies hidden symmetry constraints before brute-force compute',
@@ -91,7 +94,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'Formal Mathematics & Computation',
     era: '1912–1954',
     initials: 'AT',
-    avatarUrl: '/legend-portraits/turing.jpg',
+    avatarUrl: legendPortrait('turing'),
     bio: 'Pioneer of decidability, cryptanalysis, and machine intelligence—turns intractable conjectures into mechanical pruning pipelines.',
     reasons: [
       'Converts open conjectures into machine-checkable lemmas',
@@ -122,7 +125,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'Molecular Chemistry & Medicine',
     era: '1867–1934',
     initials: 'MC',
-    avatarUrl: '/legend-portraits/curie.jpg',
+    avatarUrl: legendPortrait('curie'),
     bio: 'Two-time Nobel laureate uniting fearless physical chemistry with relentless empirical assay discipline.',
     reasons: [
       'Designs clean, falsifiable wet-lab & clinical assays',
@@ -153,7 +156,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'First-Principles Physics & Engineering',
     era: '1918–1988',
     initials: 'RF',
-    avatarUrl: '/legend-portraits/feynman.jpg',
+    avatarUrl: legendPortrait('feynman'),
     bio: 'Strips jargon down to physical reality, spots hidden failure modes in minutes, and insists on back-of-the-envelope sanity checks.',
     reasons: [
       'Back-of-the-envelope order-of-magnitude physics checks',
@@ -184,7 +187,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'Algorithms & Creative Systems',
     era: '1815–1852',
     initials: 'AL',
-    avatarUrl: '/legend-portraits/lovelace.jpg',
+    avatarUrl: legendPortrait('lovelace'),
     bio: 'First computer programmer who saw computation could weave music, language, and symbolic art just as rigorously as numbers.',
     reasons: [
       'Bridges symbolic algorithms with music, cinema & language',
@@ -215,7 +218,7 @@ export const LEGENDS: LegendProfile[] = [
     domain: 'Robotics, Optics & Cross-Disciplinary Invention',
     era: '1452–1519',
     initials: 'LV',
-    avatarUrl: '/legend-portraits/davinci.jpg',
+    avatarUrl: legendPortrait('davinci'),
     bio: 'Polymath uniting anatomy, mechanics, optics, acoustics, and rapid physical prototyping into unified artifacts.',
     reasons: [
       'Unites physical kinematics, optics, and human ergonomics',
@@ -249,7 +252,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     domain: 'Rockets, Autonomy & Extreme Scale',
     era: 'Contemporary Titan',
     initials: 'EM',
-    avatarUrl: '/legend-portraits/musk.jpg',
+    avatarUrl: legendPortrait('musk'),
     bio: 'Compresses impossible physical timelines via first-principles physics, ruthless part deletion, and vertical manufacturing.',
     reasons: [
       'Deletes unnecessary requirements before optimizing any subsystem',
@@ -280,7 +283,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     domain: 'Negotiation, Leverage & Distribution',
     era: 'Contemporary Titan',
     initials: 'DT',
-    avatarUrl: '/legend-portraits/trump.jpg',
+    avatarUrl: legendPortrait('trump'),
     bio: 'Focuses relentlessly on negotiation leverage, attention gravity, asymmetric deal terms, and decisive execution.',
     reasons: [
       'Frames bold high-leverage openings that command global attention',
@@ -311,7 +314,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     domain: 'Accelerated Compute & Full-Stack AI',
     era: 'Contemporary Titan',
     initials: 'JH',
-    avatarUrl: '/legend-portraits/huang.jpg',
+    avatarUrl: legendPortrait('huang'),
     bio: 'Architects full-stack hardware-software flywheels from silicon to domain compilers and sovereign AI factories.',
     reasons: [
       'Co-designs algorithms, compilers, and compute topology together',
@@ -342,7 +345,7 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     domain: 'Frontier AI & Compounding Ambition',
     era: 'Contemporary Titan',
     initials: 'SA',
-    avatarUrl: '/legend-portraits/altman.jpg',
+    avatarUrl: legendPortrait('altman'),
     bio: 'Backs compounding technological bets where intelligence scales exponentially and small teams reshape entire industries.',
     reasons: [
       'Spotlights high-convexity bets that become easier as models scale',

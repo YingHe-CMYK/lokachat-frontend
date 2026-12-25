@@ -202,15 +202,20 @@ export interface SaveTwinTrainingRequest {
   conclusion: string;
 }
 
+const ASSET_BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+
 function normalizePortrait(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/portraits/') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')) {
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')) {
     return trimmed;
   }
+  if (trimmed.startsWith('/portraits/')) {
+    return `${ASSET_BASE}${trimmed.slice(1)}`;
+  }
   const m = trimmed.match(/(?:^|\/)(portraits\/[^/?#]+)$/);
-  if (m) return `/${m[1]}`;
+  if (m) return `${ASSET_BASE}${m[1]}`;
   return trimmed;
 }
 
