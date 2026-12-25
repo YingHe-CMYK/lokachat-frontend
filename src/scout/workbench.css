@@ -918,8 +918,11 @@
   }
 }
 
-/* ── Fix 15D Memory Sea inside Modal: override .tv2-root 2-column grid so 3D Sea fills 100% width ── */
+/* ── Fix 15D Memory Sea inside Modal: neutralize .tv2-root fixed fullscreen & 2-col grid so 3D Sea stays inside the modal tab ── */
 .tv2-root.wb-sea-root {
+  position: relative !important;
+  inset: auto !important;
+  z-index: auto !important;
   display: block !important;
   grid-template-columns: none !important;
   width: 100% !important;
