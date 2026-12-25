@@ -1117,3 +1117,258 @@
   overflow-y: auto !important;
   padding: 4px 2px !important;
 }
+
+/* ── Unified Top Nav Bar (Magic TV | Twin Chat | Find People | LokaWorld) ── */
+.wb-mode-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 20px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #e4ebf3;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.wb-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff4f9;
+  padding: 4px;
+  border-radius: 999px;
+}
+.wb-mode-tab {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #465b70;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.wb-mode-tab:hover {
+  color: #142230;
+}
+.wb-mode-tab.is-active {
+  background: #ffffff;
+  color: #142230;
+  box-shadow: 0 2px 8px rgba(20, 34, 48, 0.08);
+}
+
+/* ── Magic TV Channel (Pure-White Calm Executive Studio) ── */
+.tv-stage-wrap {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 18px 20px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.tv-stream-bar {
+  background: #ffffff;
+  border: 1px solid #e1e8f0;
+  border-radius: 18px;
+  padding: 14px 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(20, 34, 48, 0.04);
+}
+.tv-stream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tv-danmaku-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.tv-track {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tv-track-inner {
+  display: inline-flex;
+  gap: 10px;
+  animation: tvMarquee 42s linear infinite;
+}
+.tv-track-1 .tv-track-inner {
+  animation-duration: 50s;
+  animation-direction: reverse;
+}
+.tv-track-2 .tv-track-inner {
+  animation-duration: 46s;
+}
+.tv-danmaku-tracks.is-paused .tv-track-inner,
+.tv-track:hover .tv-track-inner {
+  animation-play-state: paused;
+}
+@keyframes tvMarquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.tv-topic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e1e8f0;
+  background: #f8fafd;
+  color: #1d3145;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.tv-topic-chip:hover {
+  border-color: #18344c;
+  background: #eef5fb;
+}
+.tv-topic-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #1e6091;
+  background: #e3f0fb;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.tv-drawer-card {
+  background: #ffffff;
+  border: 1px solid #d5e2f0;
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 8px 24px rgba(20, 34, 48, 0.06);
+}
+.tv-expert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .tv-expert-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.tv-expert-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid #e2e9f2;
+  background: #fcfdff;
+  cursor: pointer;
+}
+.tv-expert-pick.is-on {
+  border-color: #1e875c;
+  background: #f2fbf6;
+}
+
+.tv-seats-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 780px) {
+  .tv-seats-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.tv-seat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1px solid #e1e8f0;
+  background: #ffffff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.tv-seat-card.is-twin {
+  cursor: pointer;
+  border-color: #c9e7d8;
+  background: #f7fdf9;
+}
+.tv-seat-card.is-speaking {
+  border-color: #1e875c;
+  box-shadow: 0 0 0 3px rgba(30, 135, 92, 0.2);
+}
+.tv-seat-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  object-fit: contain;
+  background: #eaf4ef;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.tv-seat-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tv-feed-card {
+  background: #ffffff;
+  border: 1px solid #e1e8f0;
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 4px 16px rgba(20, 34, 48, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tv-transcript-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.tv-turn-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8fafd;
+  border: 1px solid #ebf0f6;
+}
+.tv-turn-row.is-user {
+  background: #eef5fb;
+  border-color: #cfe0f2;
+}
+.tv-turn-body {
+  flex: 1;
+  min-width: 0;
+}
+.tv-call-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #edf1f6;
+  flex-wrap: wrap;
+}
+.tv-call-bar .wb-input {
+  flex: 1;
+  min-width: 220px;
+}

@@ -265,6 +265,49 @@ export interface TwinV2Bet {
   settled_at: string | null;
 }
 
+export interface TvExpert {
+  id: string;
+  name_zh: string;
+  name_en: string;
+  initials: string;
+  domain: string;
+  lens_zh: string;
+  lens_en: string;
+  accent: string;
+  voice_pitch: number;
+  voice_rate: number;
+  custom?: boolean;
+}
+
+export interface TvTopic {
+  id: string;
+  title_zh: string;
+  title_en: string;
+  tag: string;
+}
+
+export interface TvChannelState {
+  domain: string;
+  domain_label_zh: string;
+  domain_label_en: string;
+  twin_name: string;
+  memory_count: number;
+  experts: TvExpert[];
+  default_active_ids: string[];
+  topics: TvTopic[];
+}
+
+export interface TvRoundtableTurn {
+  speaker_id: string;
+  speaker_name: string;
+  speaker_role: string;
+  initials: string;
+  accent: string;
+  voice_pitch: number;
+  voice_rate: number;
+  text: string;
+}
+
 export interface TwinV2StateResponse {
   twin_id: string;
   profile: TwinV2Profile;
@@ -570,6 +613,47 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return (await r.json()) as { bet: TwinV2Bet };
+    },
+
+    async getTvChannel(): Promise<TvChannelState> {
+      const r = await fetch(`${API_BASE}/tv/channel`, { headers: await authHeaders(getToken) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as TvChannelState;
+    },
+
+    async summonTvExpert(prompt: string, domain: string): Promise<{ expert: TvExpert }> {
+      const r = await fetch(`${API_BASE}/tv/summon`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify({ prompt, domain }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { expert: TvExpert };
+    },
+
+    async runTvRoundtable(
+      body: {
+        topic: string;
+        user_message?: string;
+        active_agents: TvExpert[];
+        history: { speaker: string; text: string }[];
+        lang: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<{ topic: string; turns: TvRoundtableTurn[]; find_people_query: string; used_llm: boolean }> {
+      const r = await fetch(`${API_BASE}/tv/roundtable`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+        body: JSON.stringify(body),
+        signal,
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as {
+        topic: string;
+        turns: TvRoundtableTurn[];
+        find_people_query: string;
+        used_llm: boolean;
+      };
     },
   };
 }

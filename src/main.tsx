@@ -445,7 +445,7 @@ function Bootstrap() {
 }
 const hasJoinHash = typeof location !== "undefined" && location.hash.startsWith("#join=");
 const twinPage =
-  (["/twin", "/twin/profile", "/oauth/authorize"].includes(location.pathname) || hasJoinHash) &&
+  (["/", "/twin", "/twin/profile", "/oauth/authorize"].includes(location.pathname) || hasJoinHash) &&
   !new URLSearchParams(location.search).has("identity");
 if (twinPage) installTwinDiagnostics();
 
@@ -456,11 +456,11 @@ createRoot(document.getElementById("root")!).render(
         ? <ExperienceIdentity />
         : location.pathname === "/design"
           ? <div className="h5-phone"><Workspace /></div>
-          : twinPage
-            ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
-            : location.pathname === "/account"
-              ? <Bootstrap />
-              : <TwinErrorBoundary><TvClientApp /></TwinErrorBoundary>
+          : location.pathname === "/studio"
+            ? <TwinErrorBoundary><TvClientApp /></TwinErrorBoundary>
+            : twinPage
+              ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
+              : <Bootstrap />
     }
   </LangRoot>,
 );

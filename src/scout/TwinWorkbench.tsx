@@ -22,6 +22,7 @@ import {
   type TwinV2Similarity,
 } from "./scoutApi";
 import TwinGrowthModal from "./TwinGrowthModal";
+import MagicTvChannel from "./MagicTvChannel";
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
 import "./scout.css";
 import "./workbench.css";
@@ -87,7 +88,7 @@ const DEFAULT_SIM: TwinV2Similarity = {
   breakdown: {},
 };
 
-type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "messages";
+type WorkspaceMode = "tv" | "chat" | "people" | "lokaworld" | "cashflow" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -122,8 +123,8 @@ export default function TwinWorkbench({
   const [chatBusy, setChatBusy] = useState(false);
   const [chatStepHint, setChatStepHint] = useState("");
 
-  // WorkBuddy Mode: default = "chat" (Twin Chat), switching to "people" or "lokaworld" nests it in the right pane!
-  const [mode, setMode] = useState<WorkspaceMode>("chat");
+  // Unified WorkBuddy + Magic TV mode: default = "tv" (real 15D-powered Magic TV Channel)
+  const [mode, setMode] = useState<WorkspaceMode>("tv");
   const [twinModalOpen, setTwinModalOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [obStep, setObStep] = useState(1);
@@ -646,6 +647,59 @@ export default function TwinWorkbench({
 
         {/* ── Right Main Workspace Pane ── */}
         <div className={`wb-workspace ${mode === "lokaworld" || mode === "people" ? "is-embed" : ""}`}>
+          {!loading && !onboardingOpen && (
+            <div className="wb-mode-nav">
+              <div className="wb-mode-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "tv"}
+                  className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
+                  onClick={() => setMode("tv")}
+                >
+                  📺 {tr("频道", "Channel")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "chat"}
+                  className={`wb-mode-tab ${mode === "chat" ? "is-active" : ""}`}
+                  onClick={() => setMode("chat")}
+                >
+                  💬 {tr("分身对话", "Twin Chat")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "people"}
+                  className={`wb-mode-tab ${mode === "people" ? "is-active" : ""}`}
+                  onClick={() => setMode("people")}
+                >
+                  🔍 Find People
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "lokaworld"}
+                  className={`wb-mode-tab ${mode === "lokaworld" ? "is-active" : ""}`}
+                  onClick={() => setMode("lokaworld")}
+                >
+                  🌍 LokaWorld
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="wb-nora-pill"
+                onClick={() => setTwinModalOpen(true)}
+                title={tr("打开 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
+              >
+                <span className="wb-dot" />
+                <span>{twinName}</span>
+                <span className="wb-sim-chip">{similarity.similarity_pct}%</span>
+              </button>
+            </div>
+          )}
           {lockedToast && (
             <div
               style={{
@@ -766,6 +820,18 @@ export default function TwinWorkbench({
                 </div>
               </section>
             </main>
+          ) : mode === "tv" ? (
+            /* ── Real 15D-Powered Magic TV Channel (Personalized Experts + Live Voice Interrupt) ── */
+            <MagicTvChannel
+              api={api}
+              twinName={twinName}
+              similarityPct={similarity.similarity_pct}
+              onOpenTwinModal={() => setTwinModalOpen(true)}
+              onFindPeople={(q) => {
+                setMode("people");
+                void runSearch(q);
+              }}
+            />
           ) : mode === "lokaworld" ? (
             /* ── Nested LokaWorld (Docked cleanly inside right pane alongside sidebar!) ── */
             <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
