@@ -351,7 +351,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
       const q = dirQuery.trim().toLowerCase();
       const matchesQuery = (p: PlatformPerson) => {
         if (!q) return true;
-        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${p.githubRepo || ''} ${p.hfModelId || ''} ${p.externalEndpointUrl || ''}`
+        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${(p.tags || []).join(' ')} ${p.githubRepo || ''} ${p.hfModelId || ''} ${p.externalEndpointUrl || ''}`
           .toLowerCase()
           .includes(q);
       };

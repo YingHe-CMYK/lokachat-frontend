@@ -16,9 +16,11 @@ import {
   endCall,
   endRoom,
   fetchPendingCalls,
+  fetchRoom,
   fetchTwinPermissions,
   fetchTwinTraining,
   inviteCall,
+  postRoomMessage,
   readByokConfig,
   requestNeuralTts,
   saveTwinTraining,
@@ -26,6 +28,7 @@ import {
   sendChatTurn,
   sendEmailInvites,
   subscribeIncomingCalls,
+  subscribeRoomStream,
   updateAuthTwin,
   type ByokConfig,
   type EmailInviteRecord,
@@ -64,6 +67,7 @@ import {
 import { IncomingCallModal } from './IncomingCallModal';
 import { StudioModals, type ActiveModalType, type SourcesTab } from './Modals';
 import { ParticleOrb } from './ParticleOrb';
+import { realtimeVoiceClient, type RealtimeVoiceState } from './realtimeVoiceClient';
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
 import { webrtcClient, type WebRtcConnectionState } from './webrtcClient';
 import {
@@ -348,6 +352,12 @@ export const TvClientApp: React.FC = () => {
   const [worldModelSummary, setWorldModelSummary] = useState<WorldModelSummary | null>(null);
   const [roomLoadedSkills, setRoomLoadedSkills] = useState<Record<string, FetchedUpstreamSkill>>({});
   const [callParticipants, setCallParticipants] = useState<PlatformPerson[]>([]);
+  const [addressedParticipantKey, setAddressedParticipantKey] = useState<string | null>(null);
+  const [relayAll, setRelayAll] = useState(false);
+  const [roomStreamConnected, setRoomStreamConnected] = useState(false);
+  const [realtimeState, setRealtimeState] = useState<RealtimeVoiceState>('idle');
+  const [realtimeNotice, setRealtimeNotice] = useState<string | null>(null);
+  const [realtimeStreamingText, setRealtimeStreamingText] = useState('');
   const [callMessages, setCallMessages] = useState<CallMessage[]>([]);
   const [callInput, setCallInput] = useState('');
   const [llmThinking, setLlmThinking] = useState(false);
@@ -441,11 +451,15 @@ export const TvClientApp: React.FC = () => {
     };
   }, []);
 
-  // Stop voice & WebRTC cleanly when leaving call view or unmounting
+  // Stop voice, Realtime WebRTC & P2P WebRTC cleanly when leaving call view or unmounting
   useEffect(() => {
     if (screenState !== 'call') {
       stopAllActiveAudio();
       webrtcClient.close();
+      realtimeVoiceClient.disconnect();
+      setRealtimeState('idle');
+      setRealtimeNotice(null);
+      setRealtimeStreamingText('');
     }
   }, [screenState, stopAllActiveAudio]);
 
@@ -453,8 +467,122 @@ export const TvClientApp: React.FC = () => {
     return () => {
       stopAllActiveAudio();
       webrtcClient.close();
+      realtimeVoiceClient.disconnect();
     };
   }, [stopAllActiveAudio]);
+
+  // Handle shareable Room URL (?room=room_xxx) on load -> hydrate persisted room & messages
+  useEffect(() => {
+    if (typeof window === 'undefined' || !journeyProfile) return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedRoomId = params.get('room');
+    if (!sharedRoomId) return;
+
+    void fetchRoom(sharedRoomId).then((res) => {
+      if (!res.ok || !res.room) {
+        showToast(`Opened room ${sharedRoomId} (standalone session)`);
+        setActiveRoomId(sharedRoomId);
+        setScreenState('call');
+        return;
+      }
+      const room = res.room;
+      const ideaId = typeof room.idea_id === 'string' ? room.idea_id : '';
+      const matchedIdea = ideas.find((i) => i.id === ideaId);
+      if (matchedIdea) {
+        setSelectedIdeaId(matchedIdea.id);
+      }
+      const rawParts = Array.isArray(room.participants) ? room.participants : [];
+      const hydratedParts: PlatformPerson[] = rawParts
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+        .map((p, idx) => {
+          const k = String(p.key || `peer_${idx}`);
+          const known = LEGEND_BY_KEY[k];
+          if (known) return legendToPlatformPerson(known);
+          return {
+            key: k,
+            name: String(p.name || 'Participant'),
+            role: String(p.role || 'Guest'),
+            org: String(p.org || 'Independent'),
+            avatarUrl: FOUNDER_BY_KEY[k]?.avatarUrl || '',
+            bio: String(p.bio || ''),
+            matchPct: 95,
+            passedChecks: 9,
+            totalChecks: 10,
+            reasons: [],
+            fromBackend: true,
+          };
+        });
+      setActiveRoomId(sharedRoomId);
+      setCallParticipants(hydratedParts);
+      setWorldManifestHash(String(room.world_manifest_hash || res.worldModelSummary?.world_manifest_hash || ''));
+      setWorldModelSummary(res.worldModelSummary || null);
+      setCallMessages(
+        res.messages.map((m) => ({
+          id: m.message_id,
+          senderName: m.sender_name,
+          senderRole: m.role === 'user' ? 'Participant' : 'Agent',
+          senderKey: m.sender_key,
+          isUser: m.role === 'user',
+          text: m.content,
+          timestamp: m.created_at ? m.created_at.slice(11, 16) : formatClock(),
+          eventId: m.nostr_event_id || undefined,
+          backendVerified: true,
+          provider: m.provider || undefined,
+          model: m.model || undefined,
+        })),
+      );
+      setScreenState('call');
+      showToast(`Joined shared live room · ${sharedRoomId}`);
+    });
+  }, [ideas, journeyProfile, showToast]);
+
+  // Real-Time Room SSE Sync (/api/v1/rooms/{id}/stream) — deduplicated by message_id
+  useEffect(() => {
+    if (screenState !== 'call' || !activeRoomId || !apiConnected) {
+      setRoomStreamConnected(false);
+      return;
+    }
+    const unsub = subscribeRoomStream(
+      activeRoomId,
+      (incoming) => {
+        setCallMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.message_id)) return prev;
+          // Also deduplicate rapid echoes of our own message within the same room
+          const tail = prev.slice(-4);
+          if (
+            tail.some(
+              (m) =>
+                m.senderName === incoming.sender_name &&
+                m.text.trim() === incoming.content.trim(),
+            )
+          ) {
+            return prev;
+          }
+          return [
+            ...prev,
+            {
+              id: incoming.message_id,
+              senderName: incoming.sender_name,
+              senderRole: incoming.role === 'user' ? 'Peer' : 'Agent',
+              senderKey: incoming.sender_key,
+              isUser: incoming.role === 'user',
+              text: incoming.content,
+              timestamp: incoming.created_at ? incoming.created_at.slice(11, 16) : formatClock(),
+              eventId: incoming.nostr_event_id || undefined,
+              backendVerified: true,
+              provider: incoming.provider || undefined,
+              model: incoming.model || undefined,
+            },
+          ];
+        });
+      },
+      (connected) => setRoomStreamConnected(connected),
+    );
+    return () => {
+      unsub();
+      setRoomStreamConnected(false);
+    };
+  }, [activeRoomId, apiConnected, screenState]);
 
   // Handle real URL invite accept (?accept_invite=<id>&token=<token>) on boot
   useEffect(() => {
@@ -778,36 +906,31 @@ export const TvClientApp: React.FC = () => {
     void loadMatchesForIdea(selectedIdea, nextOffset);
   };
 
-  // Speak a real LLM reply via Neural TTS (POST /api/v1/voice/tts) first, falling back to natural browser voice only on 503
+  // Speak a real LLM reply via Neural TTS (POST /api/v1/voice/tts) first, falling back to natural browser voice only on 503.
+  // Returns a Promise that resolves once playback completes (or is canceled) so Relay All speaks sequentially!
   const speakRealReply = useCallback(
-    async (speakerName: string, speakerKey: string | undefined, text: string, epoch: number) => {
-      if (!voiceEngine.isEnabled()) return;
+    async (speakerName: string, speakerKey: string | undefined, text: string, epoch: number): Promise<void> => {
+      if (!voiceEngine.isEnabled() || realtimeVoiceClient.getState() === 'live') return;
       const blob = await requestNeuralTts(text, 'alloy', readByokConfig());
       if (callSessionEpochRef.current !== epoch || !voiceEngine.isEnabled()) return;
 
       if (blob) {
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        activeNeuralAudioRef.current = audio;
-        setSpeakingSpeaker(speakerName);
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
-          if (activeNeuralAudioRef.current === audio) activeNeuralAudioRef.current = null;
-          setSpeakingSpeaker((curr) => (curr === speakerName ? null : curr));
-        };
-        audio.onerror = () => {
-          URL.revokeObjectURL(url);
-          if (activeNeuralAudioRef.current === audio) activeNeuralAudioRef.current = null;
-          setSpeakingSpeaker((curr) => (curr === speakerName ? null : curr));
-        };
-        try {
-          await audio.play();
-          return;
-        } catch {
-          URL.revokeObjectURL(url);
-          activeNeuralAudioRef.current = null;
-          setSpeakingSpeaker(null);
-        }
+        await new Promise<void>((resolve) => {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeNeuralAudioRef.current = audio;
+          setSpeakingSpeaker(speakerName);
+          const finish = () => {
+            URL.revokeObjectURL(url);
+            if (activeNeuralAudioRef.current === audio) activeNeuralAudioRef.current = null;
+            setSpeakingSpeaker((curr) => (curr === speakerName ? null : curr));
+            resolve();
+          };
+          audio.onended = finish;
+          audio.onerror = finish;
+          audio.play().catch(finish);
+        });
+        return;
       }
 
       // 503 TTS unconfigured -> natural browser voice (zero novelty voices)
@@ -921,6 +1044,9 @@ export const TvClientApp: React.FC = () => {
       setSelectedIdeaId(idea.id);
       setActiveCallId(opts?.existingCallId || null);
       setCallParticipants(participants);
+      setAddressedParticipantKey(null);
+      setRealtimeNotice(null);
+      setRealtimeStreamingText('');
       setCallMessages([]);
       setLlmError(null);
       setLlmThinking(false);
@@ -1074,98 +1200,177 @@ export const TvClientApp: React.FC = () => {
         });
       }
 
-      // 2. Pick real target speaker (active participant or user's 1:1 Twin)
-      const responder =
-        callParticipants.length > 0
-          ? callParticipants[callMessages.length % callParticipants.length]
-          : null;
-      const speakerKey = responder ? responder.key : 'twin';
-      const speakerName = responder ? responder.name : twinName;
-      const speakerRole = responder ? responder.role : '1:1 Personal AI Twin';
-      const speakerBio = responder ? responder.bio : `Personal 1:1 AI Twin of ${journeyProfile?.username || 'Founder'}.`;
+      // 2. Build speaker queue: Relay All (up to 3 active Agents sequentially debating!) OR Click-to-Address OR Auto-Rotate
+      type SpeakerTarget = {
+        key: string;
+        name: string;
+        role: string;
+        org: string;
+        bio: string;
+        person: PlatformPerson | null;
+      };
 
-      // 3. Call smart-routed sendChatTurn (Backend when online -> Direct Browser API when standalone; ZERO fabricated fallbacks!)
-      const recentHistory = callMessages.slice(-12).map((m) => ({
-        role: m.isUser ? ('user' as const) : ('assistant' as const),
-        senderName: m.senderName,
-        content: m.text,
-      }));
+      const toTarget = (p: PlatformPerson): SpeakerTarget => ({
+        key: p.key,
+        name: p.name,
+        role: p.role,
+        org: p.org,
+        bio: p.bio,
+        person: p,
+      });
+
+      const twinTarget: SpeakerTarget = {
+        key: 'twin',
+        name: twinName,
+        role: '1:1 Personal AI Twin',
+        org: '1:1 AI Twin',
+        bio: `Personal 1:1 AI Twin of ${journeyProfile?.username || 'Founder'}.`,
+        person: null,
+      };
+
+      let targetQueue: SpeakerTarget[];
+      if (relayAll && callParticipants.length > 0) {
+        // Put addressed participant first if selected, then remaining participants (up to 3 total)
+        const ordered = addressedParticipantKey
+          ? [
+              ...callParticipants.filter((p) => p.key === addressedParticipantKey),
+              ...callParticipants.filter((p) => p.key !== addressedParticipantKey),
+            ]
+          : callParticipants;
+        targetQueue = ordered.slice(0, 3).map(toTarget);
+      } else if (addressedParticipantKey) {
+        const picked = callParticipants.find((p) => p.key === addressedParticipantKey);
+        targetQueue = [picked ? toTarget(picked) : twinTarget];
+      } else if (callParticipants.length > 0) {
+        targetQueue = [toTarget(callParticipants[callMessages.length % callParticipants.length])];
+      } else {
+        targetQueue = [twinTarget];
+      }
+
+      // 3. Execute single turn or sequential Multi-Agent Debate Relay (each next Agent receives prior Agent's fresh reply!)
+      const rollingHistory = [
+        ...callMessages.slice(-12).map((m) => ({
+          role: m.isUser ? ('user' as const) : ('assistant' as const),
+          senderName: m.senderName,
+          content: m.text,
+        })),
+        { role: 'user' as const, senderName: 'You', content: text },
+      ];
+
       const trainingConclusions = trainingEntries
         .slice(0, 6)
         .map((t) => `[${t.source === 'user' ? 'User' : t.speakerName} on ${t.topic}]: ${t.conclusion}`);
 
       setLlmThinking(true);
       try {
-        const res = await sendChatTurn({
-          room_id: activeRoomId,
-          account_id: journeyProfile?.accountId || 'me',
-          speaker_key: speakerKey,
-          speaker_name: speakerName,
-          speaker_role: speakerRole,
-          speaker_bio: speakerBio,
-          topic: selectedIdea.title,
-          user_message: text,
-          user_name: journeyProfile?.username || 'You',
-          nostr_event_id: userRec.id,
-          byok: readByokConfig(),
-          history: recentHistory,
-          training_conclusions: trainingConclusions,
-          upstream_skill_url: responder?.upstreamSkillUrl,
-          hf_model_id: responder?.hfModelId,
-          external_endpoint_url: responder?.externalEndpointUrl,
-          external_protocol: responder?.externalProtocol,
-          external_api_key: responder?.externalApiKey,
-          external_model: responder?.externalModel,
-        });
+        for (let stepIdx = 0; stepIdx < targetQueue.length; stepIdx++) {
+          if (callSessionEpochRef.current !== epoch) return;
+          const target = targetQueue[stepIdx];
+          const responder = target.person;
+          const turnPrompt =
+            stepIdx === 0
+              ? text
+              : `The host asked: "${text}". Respond directly to the points just raised above by ${targetQueue[stepIdx - 1].name}—build on, sharpen, or challenge them from your own distinct perspective.`;
 
-        if (callSessionEpochRef.current !== epoch) return;
-
-        if (!res.ok || !res.replyMessage) {
-          setLlmError({
-            code: res.code || 'LLM_NOT_CONFIGURED',
-            detail:
-              res.detail ||
-              'No live LLM connected — Add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / HuggingFace / Ollama) to start.',
-            lastUserText: text,
+          const res = await sendChatTurn({
+            room_id: activeRoomId,
+            account_id: journeyProfile?.accountId || 'me',
+            speaker_key: target.key,
+            speaker_name: target.name,
+            speaker_role: target.role,
+            speaker_bio: target.bio,
+            topic: selectedIdea.title,
+            user_message: turnPrompt,
+            user_name: journeyProfile?.username || 'You',
+            nostr_event_id: stepIdx === 0 ? userRec.id : '',
+            byok: readByokConfig(),
+            history: rollingHistory.slice(-12),
+            training_conclusions: trainingConclusions,
+            upstream_skill_url: responder?.upstreamSkillUrl,
+            hf_model_id: responder?.hfModelId,
+            external_endpoint_url: responder?.externalEndpointUrl,
+            external_protocol: responder?.externalProtocol,
+            external_api_key: responder?.externalApiKey,
+            external_model: responder?.externalModel,
           });
-          return;
+
+          if (callSessionEpochRef.current !== epoch) return;
+
+          if (!res.ok || !res.replyMessage) {
+            setLlmError({
+              code: res.code || 'LLM_NOT_CONFIGURED',
+              detail:
+                res.detail ||
+                'No live LLM connected — Add your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / HuggingFace / Ollama) to start.',
+              lastUserText: text,
+            });
+            return;
+          }
+
+          const replyText = res.replyMessage.content;
+          const replyRec = await nostrClient.saveEncryptedMessage({
+            roomId: activeRoomId,
+            plaintext: replyText,
+            senderName: target.name,
+            senderRole: target.org,
+          });
+
+          if (callSessionEpochRef.current !== epoch) return;
+
+          const replyMsg: CallMessage = {
+            id: res.replyMessage.message_id || `${Date.now()}-reply-${stepIdx}`,
+            senderName: target.name,
+            senderRole: target.org,
+            senderKey: target.key,
+            isUser: false,
+            text: replyText,
+            timestamp: formatClock(),
+            eventId: replyRec.id,
+            backendVerified: replyRec.backendPersisted,
+            provider: res.provider,
+            model: res.model,
+            latencyMs: res.latencyMs,
+            mode: res.mode,
+            executionSource: res.executionSource,
+            loadedSkillUrl: res.loadedSkillUrl,
+            loadedSkillRepo: res.loadedSkillRepo,
+            loadedSkillChars: res.loadedSkillChars,
+            externalAgentHost: res.externalAgentHost,
+            hfModelId: res.hfModelId,
+          };
+
+          setCallMessages((prev) => {
+            if (prev.some((m) => m.id === replyMsg.id)) return prev;
+            return [...prev, replyMsg];
+          });
+
+          // Feed this participant's actual fresh reply into rollingHistory so Participant #2 genuinely debates it!
+          rollingHistory.push({
+            role: 'assistant',
+            senderName: target.name,
+            content: replyText,
+          });
+
+          // If routed via Direct API while backend is reachable, mirror into room SSE log for remote guests
+          if (res.mode === 'direct_api' && apiConnected && !activeRoomId.startsWith('room_local_')) {
+            void postRoomMessage(activeRoomId, {
+              sender_key: target.key,
+              sender_name: target.name,
+              role: 'assistant',
+              content: replyText,
+              provider: res.provider,
+              model: res.model,
+              nostr_event_id: replyRec.id,
+            });
+          }
+
+          // Speak sequentially when Relay All is active; non-blocking for single turn
+          if (targetQueue.length > 1) {
+            await speakRealReply(target.name, target.key, replyText, epoch);
+          } else {
+            void speakRealReply(target.name, target.key, replyText, epoch);
+          }
         }
-
-        const replyText = res.replyMessage.content;
-        const replyRec = await nostrClient.saveEncryptedMessage({
-          roomId: activeRoomId,
-          plaintext: replyText,
-          senderName: speakerName,
-          senderRole: responder ? responder.org : '1:1 AI Twin',
-        });
-
-        if (callSessionEpochRef.current !== epoch) return;
-
-        const replyMsg: CallMessage = {
-          id: res.replyMessage.message_id || `${Date.now()}-reply`,
-          senderName: speakerName,
-          senderRole: responder ? responder.org : '1:1 AI Twin',
-          senderKey: speakerKey,
-          isUser: false,
-          text: replyText,
-          timestamp: formatClock(),
-          eventId: replyRec.id,
-          backendVerified: replyRec.backendPersisted,
-          provider: res.provider,
-          model: res.model,
-          latencyMs: res.latencyMs,
-          mode: res.mode,
-          executionSource: res.executionSource,
-          loadedSkillUrl: res.loadedSkillUrl,
-          loadedSkillRepo: res.loadedSkillRepo,
-          loadedSkillChars: res.loadedSkillChars,
-          externalAgentHost: res.externalAgentHost,
-          hfModelId: res.hfModelId,
-        };
-        setCallMessages((prev) => [...prev, replyMsg]);
-
-        // Speak real LLM reply via Neural TTS (or Direct OpenAI tts-1 -> natural browser voice) if Sound On
-        void speakRealReply(speakerName, speakerKey, replyText, epoch);
       } finally {
         if (callSessionEpochRef.current === epoch) {
           setLlmThinking(false);
@@ -1174,6 +1379,8 @@ export const TvClientApp: React.FC = () => {
     },
     [
       activeRoomId,
+      addressedParticipantKey,
+      apiConnected,
       callInput,
       callMessages,
       callParticipants,
@@ -1181,6 +1388,7 @@ export const TvClientApp: React.FC = () => {
       journeyProfile?.username,
       llmThinking,
       recordTrainingConclusion,
+      relayAll,
       selectedIdea,
       speakRealReply,
       stopAllActiveAudio,
@@ -1188,6 +1396,148 @@ export const TvClientApp: React.FC = () => {
       twinName,
     ],
   );
+
+  // Full-Duplex Low-Latency OpenAI Realtime WebRTC Voice Toggle
+  const handleToggleRealtimeVoice = useCallback(async () => {
+    if (realtimeState === 'live' || realtimeState === 'connecting') {
+      realtimeVoiceClient.disconnect();
+      setRealtimeState('idle');
+      setRealtimeStreamingText('');
+      setSpeakingSpeaker(null);
+      showToast('Realtime WebRTC Voice disconnected');
+      return;
+    }
+
+    stopAllActiveAudio();
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+    setMicListening(false);
+    setRealtimeNotice(null);
+
+    const activePeer =
+      (addressedParticipantKey
+        ? callParticipants.find((p) => p.key === addressedParticipantKey)
+        : callParticipants[0]) || null;
+
+    const targetName = activePeer ? activePeer.name : twinName;
+    const targetOrg = activePeer ? activePeer.org : '1:1 AI Twin';
+    const targetKey = activePeer ? activePeer.key : 'twin';
+
+    const res = await realtimeVoiceClient.start({
+      speakerName: targetName,
+      speakerRole: activePeer?.role || '1:1 Personal AI Twin',
+      speakerBio: activePeer?.bio,
+      upstreamSkillUrl: activePeer?.upstreamSkillUrl,
+      topic: selectedIdea?.title,
+      callbacks: {
+        onStateChange: (st, detail) => {
+          setRealtimeState(st);
+          if (st === 'live') {
+            setRealtimeNotice(null);
+            showToast(detail || `Realtime Live · WebRTC (${targetName})`);
+          } else if (st === 'error' && detail) {
+            setRealtimeNotice(detail);
+          }
+        },
+        onSpeakingChange: (who) => {
+          if (who === 'assistant') setSpeakingSpeaker(targetName);
+          else if (who === 'user') setSpeakingSpeaker('You');
+          else setSpeakingSpeaker(null);
+        },
+        onUserTranscript: (text) => {
+          void nostrClient
+            .saveEncryptedMessage({
+              roomId: activeRoomId,
+              plaintext: text,
+              senderName: 'You',
+              senderRole: 'Host · Realtime',
+            })
+            .then((rec) => {
+              const msg: CallMessage = {
+                id: `rt_u_${Date.now().toString(36)}`,
+                senderName: 'You',
+                senderRole: 'Host · Realtime',
+                senderKey: 'user',
+                isUser: true,
+                text,
+                timestamp: formatClock(),
+                eventId: rec.id,
+                backendVerified: rec.backendPersisted,
+              };
+              setCallMessages((prev) => [...prev, msg]);
+              if (apiConnected && !activeRoomId.startsWith('room_local_')) {
+                void postRoomMessage(activeRoomId, {
+                  sender_key: 'user',
+                  sender_name: 'You',
+                  role: 'user',
+                  content: text,
+                  nostr_event_id: rec.id,
+                });
+              }
+            });
+        },
+        onAssistantDelta: (_delta, accumulated) => {
+          setRealtimeStreamingText(accumulated);
+        },
+        onAssistantDone: (finalText) => {
+          setRealtimeStreamingText('');
+          void nostrClient
+            .saveEncryptedMessage({
+              roomId: activeRoomId,
+              plaintext: finalText,
+              senderName: targetName,
+              senderRole: `${targetOrg} · Realtime`,
+            })
+            .then((rec) => {
+              const msg: CallMessage = {
+                id: `rt_a_${Date.now().toString(36)}`,
+                senderName: targetName,
+                senderRole: targetOrg,
+                senderKey: targetKey,
+                isUser: false,
+                text: finalText,
+                timestamp: formatClock(),
+                eventId: rec.id,
+                backendVerified: rec.backendPersisted,
+                provider: 'openai-realtime',
+                model: 'gpt-4o-realtime',
+                mode: 'direct_api',
+              };
+              setCallMessages((prev) => [...prev, msg]);
+              if (apiConnected && !activeRoomId.startsWith('room_local_')) {
+                void postRoomMessage(activeRoomId, {
+                  sender_key: targetKey,
+                  sender_name: targetName,
+                  role: 'assistant',
+                  content: finalText,
+                  provider: 'openai-realtime',
+                  model: 'gpt-4o-realtime',
+                  nostr_event_id: rec.id,
+                });
+              }
+            });
+        },
+      },
+    });
+
+    if (!res.ok && res.detail) {
+      setRealtimeNotice(res.detail);
+    }
+  }, [
+    activeRoomId,
+    addressedParticipantKey,
+    apiConnected,
+    callParticipants,
+    realtimeState,
+    selectedIdea?.title,
+    showToast,
+    stopAllActiveAudio,
+    twinName,
+  ]);
 
   // Mic / Voice Recognition (cancels audio <150ms!)
   const startSpeechCapture = useCallback(() => {
@@ -1305,6 +1655,9 @@ export const TvClientApp: React.FC = () => {
     stopAllActiveAudio();
     stopSpeechCapture();
     webrtcClient.close();
+    realtimeVoiceClient.disconnect();
+    setRealtimeState('idle');
+    setRealtimeStreamingText('');
 
     if (activeCallId) {
       void endCall(activeCallId);
@@ -2426,10 +2779,41 @@ export const TvClientApp: React.FC = () => {
                   </div>
 
                   <div className="tv-call-right-meta">
+                    {/* Real Full-Duplex OpenAI Realtime WebRTC Voice Toggle */}
+                    <button
+                      type="button"
+                      className={`tv-hw-toggle ${realtimeState === 'live' ? 'is-mic-on' : realtimeState === 'connecting' ? 'is-sound-on' : 'is-off'}`}
+                      onClick={() => void handleToggleRealtimeVoice()}
+                      title={
+                        realtimeState === 'live'
+                          ? 'Realtime Live · WebRTC active — click to disconnect'
+                          : 'Start full-duplex low-latency OpenAI Realtime WebRTC voice'
+                      }
+                    >
+                      {realtimeState === 'live' ? <span className="tv-dot-live" /> : null}
+                      <IconZap size={12} />
+                      <span>
+                        {realtimeState === 'live'
+                          ? 'Realtime Live · WebRTC'
+                          : realtimeState === 'connecting'
+                            ? 'Connecting…'
+                            : 'Realtime Voice'}
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       className={`tv-hw-toggle ${micListening ? 'is-mic-on' : 'is-off'}`}
-                      onClick={handleToggleMic}
+                      onClick={() => {
+                        if (realtimeState === 'live') {
+                          const nextMuted = micListening;
+                          realtimeVoiceClient.setMuted(nextMuted);
+                          setMicListening(!nextMuted);
+                          showToast(nextMuted ? 'Realtime Mic muted' : 'Realtime Mic unmuted');
+                        } else {
+                          handleToggleMic();
+                        }
+                      }}
                       title={
                         micListening
                           ? 'Microphone On — click to stop listening'
@@ -2448,6 +2832,9 @@ export const TvClientApp: React.FC = () => {
                         const next = !voiceLive;
                         if (!next) stopAllActiveAudio();
                         voiceEngine.setEnabled(next);
+                        if (realtimeState === 'live') {
+                          realtimeVoiceClient.setSpeakerMuted(!next);
+                        }
                         showToast(next ? 'Sound On — neural / natural voice ready' : 'Muted');
                       }}
                       title={voiceLive ? 'Mute room voices immediately' : 'Unmute room voices'}
@@ -2455,6 +2842,22 @@ export const TvClientApp: React.FC = () => {
                       {voiceLive ? <span className="tv-dot-live" /> : null}
                       {voiceLive ? <IconVolume size={13} /> : <IconVolumeMute size={13} />}
                       <span>{voiceLive ? 'Sound On' : 'Muted'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-sm"
+                      onClick={() => {
+                        const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(activeRoomId)}`;
+                        navigator.clipboard?.writeText(url).then(
+                          () => showToast(`Copied shareable room link${roomStreamConnected ? ' · Live SSE sync active' : ''}`),
+                          () => showToast(url),
+                        );
+                      }}
+                      title={`Copy shareable room link (${activeRoomId})`}
+                    >
+                      <IconCopy size={12} />
+                      <span>Invite Link</span>
                     </button>
 
                     <button
@@ -2524,6 +2927,32 @@ export const TvClientApp: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Honest Inline Notice for Realtime WebRTC Voice (e.g. OpenAI Key Required) */}
+                  {realtimeNotice && (
+                    <div className="tv-llm-error-banner" role="status">
+                      <div className="tv-llm-error-copy">
+                        <IconZap size={14} />
+                        <span>{realtimeNotice}</span>
+                      </div>
+                      <div className="tv-llm-error-actions">
+                        <button
+                          type="button"
+                          className="tv-btn-primary tv-btn-xs"
+                          onClick={() => setActiveModal('models')}
+                        >
+                          <span>Open Models</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-xs"
+                          onClick={() => setRealtimeNotice(null)}
+                        >
+                          <IconX size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="tv-gravity-arena">
                     <div className="tv-gravity-orbit tv-gravity-orbit-outer" aria-hidden="true" />
                     <div className="tv-gravity-orbit tv-gravity-orbit-mid" aria-hidden="true" />
@@ -2554,31 +2983,45 @@ export const TvClientApp: React.FC = () => {
                       />
                     </div>
 
-                    {/* Right Orbit Guests */}
+                    {/* Right Orbit Guests — Click-to-Address any Participant */}
                     <div className="tv-orbit-side tv-orbit-right">
                       {callParticipants.length > 0 ? (
-                        callParticipants.map((p) => (
-                          <div
-                            key={p.key}
-                            className={`tv-orbit-guest ${speakingSpeaker === p.name ? 'is-speaking' : ''}`}
-                          >
-                            <div className="tv-orbit-avatar">
-                              {p.avatarUrl ? (
-                                <img
-                                  src={p.avatarUrl}
-                                  alt={p.name}
-                                  onError={(e) => {
-                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                  }}
-                                />
-                              ) : null}
-                              <span>{getInitials(p.name)}</span>
-                              {speakingSpeaker === p.name && <i className="tv-voice-pulse" />}
-                            </div>
-                            <div className="tv-orbit-name">{firstNameOf(p.name)}</div>
-                            <div className="tv-orbit-role">{p.org}</div>
-                          </div>
-                        ))
+                        callParticipants.map((p) => {
+                          const isAddressed = addressedParticipantKey === p.key;
+                          return (
+                            <button
+                              key={p.key}
+                              type="button"
+                              className={`tv-orbit-guest tv-orbit-guest-btn ${speakingSpeaker === p.name ? 'is-speaking' : ''} ${isAddressed ? 'is-addressed' : ''}`}
+                              onClick={() => {
+                                setAddressedParticipantKey((curr) => (curr === p.key ? null : p.key));
+                              }}
+                              title={
+                                isAddressed
+                                  ? `Addressing ${p.name} — click to return to Auto-Rotate`
+                                  : `Click to address ${p.name} directly`
+                              }
+                            >
+                              <div className="tv-orbit-avatar">
+                                {p.avatarUrl ? (
+                                  <img
+                                    src={p.avatarUrl}
+                                    alt={p.name}
+                                    onError={(e) => {
+                                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                    }}
+                                  />
+                                ) : null}
+                                <span>{getInitials(p.name)}</span>
+                                {speakingSpeaker === p.name && <i className="tv-voice-pulse" />}
+                              </div>
+                              <div className="tv-orbit-name">{firstNameOf(p.name)}</div>
+                              <div className="tv-orbit-role">
+                                {isAddressed ? 'Addressed' : p.org}
+                              </div>
+                            </button>
+                          );
+                        })
                       ) : (
                         <div className="tv-orbit-guest">
                           <div className="tv-orbit-avatar tv-orbit-you">
@@ -2594,9 +3037,21 @@ export const TvClientApp: React.FC = () => {
                   {/* Centerpiece Live Caption OR Expanded Full Encrypted Transcript */}
                   {!transcriptOpen ? (
                     <div className="tv-live-caption" aria-live="polite">
-                      {llmThinking ? (
+                      {realtimeStreamingText ? (
+                        <>
+                          <div className="tv-live-caption-meta">
+                            <span className="tv-speaking-pill">
+                              <span className="tv-dot-live" />
+                              <span>Realtime WebRTC · {realtimeVoiceClient.getSpeakerName()}</span>
+                            </span>
+                          </div>
+                          <p className="tv-live-caption-text">“{realtimeStreamingText}”</p>
+                        </>
+                      ) : llmThinking ? (
                         <p className="tv-live-caption-text is-idle">
-                          Waiting for live LLM response…
+                          {relayAll
+                            ? 'Debate relay active — agents responding sequentially…'
+                            : 'Waiting for live LLM response…'}
                         </p>
                       ) : latestMessage ? (
                         <>
@@ -2718,8 +3173,39 @@ export const TvClientApp: React.FC = () => {
                   )}
                 </div>
 
-                {/* 3 Crisp Porcelain Capsule Quick Prompts */}
+                {/* Addressing & Multi-Agent Debate Relay Control Strip */}
                 <div className="tv-call-prompts">
+                  {(() => {
+                    const addressedObj = addressedParticipantKey
+                      ? callParticipants.find((p) => p.key === addressedParticipantKey)
+                      : null;
+                    return addressedObj ? (
+                      <button
+                        type="button"
+                        className="tv-address-pill is-active"
+                        onClick={() => setAddressedParticipantKey(null)}
+                        title="Click to clear and return to Auto-Rotate"
+                      >
+                        <span>Addressing: {addressedObj.name}</span>
+                        <IconX size={11} />
+                      </button>
+                    ) : (
+                      <span className="tv-address-pill">Auto-Rotate</span>
+                    );
+                  })()}
+
+                  {callParticipants.length > 1 && (
+                    <button
+                      type="button"
+                      className={`tv-relay-toggle ${relayAll ? 'is-on' : ''}`}
+                      onClick={() => setRelayAll((v) => !v)}
+                      title="Sequential multi-agent debate: each agent hears and responds to the previous agent's fresh reply"
+                    >
+                      <span className={relayAll ? 'tv-dot-live' : 'tv-dot-muted'} />
+                      <span>Relay All ({Math.min(3, callParticipants.length)})</span>
+                    </button>
+                  )}
+
                   {[
                     'Draft our 48-hour first milestone',
                     'What is the single biggest technical risk?',

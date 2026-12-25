@@ -21,6 +21,11 @@ import {
   requestDirectOpenAiTts,
   type DirectHistoryTurn,
 } from './directLlm';
+import {
+  listStandalonePeople,
+  resolveStandalonePortraitUrl,
+  scoreStandalonePeople,
+} from './standalonePeople';
 
 const DEFAULT_PLATFORM_BASE = '/api/platform';
 const JOURNEY_KEY = 'loka.web.journey.v1';
@@ -481,15 +486,21 @@ function normalizePortrait(raw: unknown): string {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')) {
     return trimmed;
   }
+  if (trimmed.startsWith('/portraits/')) {
+    return resolveStandalonePortraitUrl(trimmed);
+  }
   if (
-    trimmed.startsWith('/portraits/') ||
+    trimmed.startsWith('/legends/') ||
     trimmed.startsWith('/legend-portraits/') ||
     trimmed.startsWith('/agent-avatars/')
   ) {
     return `${ASSET_BASE}${trimmed.slice(1)}`;
   }
-  const m = trimmed.match(/(?:^|\/)((?:portraits|legend-portraits|agent-avatars)\/[^/?#]+)$/);
-  if (m) return `${ASSET_BASE}${m[1]}`;
+  const m = trimmed.match(/(?:^|\/)((?:portraits|legends|legend-portraits|agent-avatars)\/[^/?#]+)$/);
+  if (m) {
+    if (m[1].startsWith('portraits/')) return resolveStandalonePortraitUrl(`/${m[1]}`);
+    return `${ASSET_BASE}${m[1]}`;
+  }
   return trimmed;
 }
 
@@ -694,73 +705,106 @@ export async function searchPeople(
   pairKeys: string[] = [],
   offset = 0,
   limit = 6,
-): Promise<{ ok: boolean; results: PlatformPerson[]; total?: number }> {
-  try {
-    const data = await fetchJson<unknown>('/api/v1/people/search', {
-      method: 'POST',
-      body: JSON.stringify({
-        query,
-        pair_keys: pairKeys,
-        offset,
-        limit,
-      }),
-    });
-    const dataObj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
-    const list = Array.isArray(data)
-      ? data
-      : Array.isArray(dataObj?.candidates)
-        ? (dataObj.candidates as unknown[])
-        : Array.isArray(dataObj?.results)
-          ? (dataObj.results as unknown[])
-          : Array.isArray(dataObj?.matches)
-            ? (dataObj.matches as unknown[])
-            : Array.isArray(dataObj?.people)
-              ? (dataObj.people as unknown[])
-              : [];
-    const results = list
-      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-      .map((item, idx) => normalizePerson(item, idx));
-    const total = typeof dataObj?.total_corpus === 'number'
-      ? Number(dataObj.total_corpus)
-      : typeof dataObj?.total === 'number'
-        ? Number(dataObj.total)
-        : undefined;
-    return { ok: true, results, total };
-  } catch {
-    return { ok: false, results: [] };
+): Promise<{ ok: boolean; results: PlatformPerson[]; total?: number; source?: 'backend' | 'standalone_index' }> {
+  if (lastBackendReachable !== false) {
+    try {
+      const data = await fetchJson<unknown>('/api/v1/people/search', {
+        method: 'POST',
+        body: JSON.stringify({
+          query,
+          pair_keys: pairKeys,
+          offset,
+          limit,
+        }),
+      });
+      const dataObj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(dataObj?.candidates)
+          ? (dataObj.candidates as unknown[])
+          : Array.isArray(dataObj?.results)
+            ? (dataObj.results as unknown[])
+            : Array.isArray(dataObj?.matches)
+              ? (dataObj.matches as unknown[])
+              : Array.isArray(dataObj?.people)
+                ? (dataObj.people as unknown[])
+                : [];
+      const results = list
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => normalizePerson(item, idx));
+      const total = typeof dataObj?.total_corpus === 'number'
+        ? Number(dataObj.total_corpus)
+        : typeof dataObj?.total === 'number'
+          ? Number(dataObj.total)
+          : undefined;
+      return { ok: true, results, total, source: 'backend' };
+    } catch {
+      lastBackendReachable = false;
+    }
   }
+
+  // Standalone full 2,174-founder empirical search engine
+  const standalone = await scoreStandalonePeople(query, pairKeys, offset, limit);
+  if (standalone.ok && standalone.results.length > 0) {
+    return {
+      ok: true,
+      results: standalone.results,
+      total: standalone.total,
+      source: 'standalone_index',
+    };
+  }
+  return { ok: false, results: [] };
 }
 
 export async function listPeople(
   q = '',
   limit = 30,
-): Promise<{ ok: boolean; people: PlatformPerson[]; total: number }> {
-  try {
-    const params = new URLSearchParams();
-    if (q.trim()) params.set('q', q.trim());
-    params.set('limit', String(limit));
-    const data = await fetchJson<unknown>(`/api/v1/people?${params.toString()}`, { method: 'GET' });
-    const list = Array.isArray(data)
-      ? data
-      : Array.isArray((data as Record<string, unknown>)?.people)
-        ? ((data as Record<string, unknown>).people as unknown[])
-        : Array.isArray((data as Record<string, unknown>)?.items)
-          ? ((data as Record<string, unknown>).items as unknown[])
-          : Array.isArray((data as Record<string, unknown>)?.results)
-            ? ((data as Record<string, unknown>).results as unknown[])
-            : [];
-    const people = list
-      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-      .map((item, idx) => normalizePerson(item, idx));
-    const total = Number(
-      (data as Record<string, unknown>)?.total ??
-      (data as Record<string, unknown>)?.count ??
-      people.length,
-    );
-    return { ok: true, people, total: Number.isFinite(total) ? total : people.length };
-  } catch {
-    return { ok: false, people: [], total: 0 };
+): Promise<{ ok: boolean; people: PlatformPerson[]; total: number; source?: 'backend' | 'standalone_index' }> {
+  if (lastBackendReachable !== false) {
+    try {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set('q', q.trim());
+      params.set('limit', String(limit));
+      const data = await fetchJson<unknown>(`/api/v1/people?${params.toString()}`, { method: 'GET' });
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray((data as Record<string, unknown>)?.people)
+          ? ((data as Record<string, unknown>).people as unknown[])
+          : Array.isArray((data as Record<string, unknown>)?.items)
+            ? ((data as Record<string, unknown>).items as unknown[])
+            : Array.isArray((data as Record<string, unknown>)?.results)
+              ? ((data as Record<string, unknown>).results as unknown[])
+              : [];
+      const people = list
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => normalizePerson(item, idx));
+      const total = Number(
+        (data as Record<string, unknown>)?.total ??
+        (data as Record<string, unknown>)?.count ??
+        people.length,
+      );
+      return {
+        ok: true,
+        people,
+        total: Number.isFinite(total) ? total : people.length,
+        source: 'backend',
+      };
+    } catch {
+      lastBackendReachable = false;
+    }
   }
+
+  // Standalone full 2,174-founder directory index
+  const standalone = await listStandalonePeople(q, limit);
+  if (standalone.ok) {
+    return {
+      ok: true,
+      people: standalone.people,
+      total: standalone.total,
+      source: 'standalone_index',
+    };
+  }
+  return { ok: false, people: [], total: 0 };
 }
 
 export async function fetchGitHubAgents(
@@ -867,6 +911,160 @@ export async function endRoom(roomId: string): Promise<{ ok: boolean }> {
     return { ok: true };
   } catch {
     return { ok: false };
+  }
+}
+
+export async function postRoomMessage(
+  roomId: string,
+  payload: {
+    sender_key: string;
+    sender_name: string;
+    role: 'user' | 'assistant' | string;
+    content: string;
+    provider?: string;
+    model?: string;
+    nostr_event_id?: string;
+  },
+): Promise<{ ok: boolean; message?: PersistedRoomMessage }> {
+  if (lastBackendReachable === false) return { ok: false };
+  try {
+    const data = await fetchJson<Record<string, unknown>>(
+      `/api/v1/rooms/${encodeURIComponent(roomId)}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      5000,
+    );
+    return {
+      ok: true,
+      message: (data.message || data) as PersistedRoomMessage | undefined,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export function subscribeRoomStream(
+  roomId: string,
+  onMessage: (msg: PersistedRoomMessage) => void,
+  onConnectionChange?: (connected: boolean) => void,
+): () => void {
+  if (
+    typeof window === 'undefined' ||
+    typeof EventSource === 'undefined' ||
+    !roomId ||
+    roomId.startsWith('room_local_')
+  ) {
+    return () => {};
+  }
+
+  let closed = false;
+  const url = `${getPlatformBase()}/api/v1/rooms/${encodeURIComponent(roomId)}/stream`;
+  let es: EventSource | null = null;
+
+  const handleRaw = (rawData: string) => {
+    if (!rawData) return;
+    try {
+      const parsed = JSON.parse(rawData) as Record<string, unknown>;
+      const msgObj = (
+        parsed.message && typeof parsed.message === 'object' ? parsed.message : parsed
+      ) as Record<string, unknown>;
+      if (typeof msgObj.content !== 'string' || !msgObj.content.trim()) return;
+      onMessage({
+        message_id: String(msgObj.message_id || msgObj.id || `sse_${Date.now()}`),
+        room_id: String(msgObj.room_id || roomId),
+        sender_key: String(msgObj.sender_key || 'peer'),
+        sender_name: String(msgObj.sender_name || 'Guest'),
+        role: String(msgObj.role || 'user'),
+        content: msgObj.content,
+        provider: String(msgObj.provider || ''),
+        model: String(msgObj.model || ''),
+        nostr_event_id: String(msgObj.nostr_event_id || ''),
+        created_at: String(msgObj.created_at || new Date().toISOString()),
+      });
+    } catch {
+      // ignore non-json keepalives
+    }
+  };
+
+  try {
+    es = new EventSource(url);
+    es.onopen = () => {
+      if (!closed) onConnectionChange?.(true);
+    };
+    es.onerror = () => {
+      if (!closed) onConnectionChange?.(false);
+    };
+    es.addEventListener('room.message', (ev) => {
+      handleRaw((ev as MessageEvent).data);
+    });
+    es.onmessage = (ev) => {
+      handleRaw(ev.data);
+    };
+  } catch {
+    onConnectionChange?.(false);
+  }
+
+  return () => {
+    closed = true;
+    if (es) {
+      try {
+        es.close();
+      } catch {
+        // ignore
+      }
+      es = null;
+    }
+    onConnectionChange?.(false);
+  };
+}
+
+export async function requestRealtimeSession(opts: {
+  model?: string;
+  voice?: string;
+  instructions?: string;
+  apiKey?: string;
+}): Promise<{ ok: boolean; ephemeralKey?: string; model?: string; detail?: string; status?: number }> {
+  if (lastBackendReachable === false) {
+    return { ok: false, detail: 'Backend offline' };
+  }
+  try {
+    const { ok, status, data } = await fetchJsonRaw(
+      '/api/v1/voice/realtime-session',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          model: opts.model || 'gpt-4o-realtime-preview-2024-12-17',
+          voice: opts.voice || 'alloy',
+          instructions: opts.instructions || '',
+          api_key: opts.apiKey || undefined,
+        }),
+      },
+      12000,
+    );
+    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    const clientSecret = obj.client_secret as Record<string, unknown> | undefined;
+    const key =
+      typeof obj.ephemeral_key === 'string'
+        ? obj.ephemeral_key
+        : typeof clientSecret?.value === 'string'
+          ? clientSecret.value
+          : '';
+    if (!ok || !key) {
+      return {
+        ok: false,
+        status,
+        detail: typeof obj.detail === 'string' ? obj.detail : `Realtime session HTTP ${status}`,
+      };
+    }
+    return {
+      ok: true,
+      ephemeralKey: key,
+      model: typeof obj.model === 'string' ? obj.model : opts.model,
+    };
+  } catch {
+    return { ok: false, detail: 'Backend unreachable' };
   }
 }
 
