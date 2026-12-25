@@ -874,13 +874,19 @@ export default function TwinWorkbench({
             /* ── Default WorkBuddy Home: Real Twin Chat + History + Top-Right Peeking Mascot on Composer ── */
             <div className="wb-chat-wrap">
               {chatMessages.length === 0 ? (
-                <div style={{ margin: "auto 0", textAlign: "center", color: "#5c7084", padding: "24px 0" }}>
-                  <h2 style={{ margin: "0 0 6px", fontSize: 22, color: "#142230" }}>
-                    {tr(`你好，我是 ${twinName}`, `Hi, I’m ${twinName}`)}
-                  </h2>
-                  <p style={{ margin: 0, fontSize: 13.5 }}>
-                    {tr("随时和我聊天，或点输入框上方的 Find People / LokaWorld 切换嵌套应用。", "Chat with your Twin below, or pick Find People / LokaWorld right above the input.")}
-                  </p>
+                <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 0" }}>
+                  <img
+                    src="/twin-mascot.webp"
+                    alt={twinName}
+                    onClick={() => setTwinModalOpen(true)}
+                    style={{
+                      width: 108,
+                      height: 108,
+                      objectFit: "contain",
+                      cursor: "pointer",
+                      filter: "drop-shadow(0 12px 28px rgba(15, 23, 42, 0.12))",
+                    }}
+                  />
                 </div>
               ) : (
                 <div className="wb-chat-stream">
@@ -921,10 +927,7 @@ export default function TwinWorkbench({
                     }}
                     placeholder={tr(`和 ${twinName} 聊点什么…`, `Message ${twinName}…`)}
                   />
-                  <div className="wb-composer-footer">
-                    <span style={{ fontSize: 12, color: "#7c8fa2" }}>
-                      {tr("点右上角分身小人查看 1:1 成长与 15D 识海", "Click the Twin mascot on the top-right for 1:1 Growth & 15D Sea")}
-                    </span>
+                  <div className="wb-composer-footer" style={{ justifyContent: "flex-end" }}>
                     <button type="button" className="wb-send-btn" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendTwinChat()}>
                       {chatBusy ? tr("思考中…", "Sending…") : tr("发送 →", "Send →")}
                     </button>
