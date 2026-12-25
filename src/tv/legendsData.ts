@@ -1,8 +1,9 @@
 /**
- * legendsData.ts — High-IQ Legendary Minds & Contemporary Titans
- * Authentic real portraits (zero abstract SVG charts/diagrams):
- * Top tier: Albert Einstein · Alan Turing · Marie Curie · Richard Feynman · Ada Lovelace · Leonardo da Vinci
- * Contemporary Titans: Elon Musk · Donald Trump · Jensen Huang · Sam Altman
+ * legendsData.ts — High-IQ Legendary Minds, Contemporary Icons & Top GitHub Open-Source AI Agents
+ * Authentic real portraits & official project avatars served via ASSET_BASE (zero broken links on / or GitHub Pages):
+ *  - Tier 1 (`legend`): Albert Einstein · Alan Turing · Marie Curie · Richard Feynman · Ada Lovelace · Leonardo da Vinci
+ *  - Tier 2 (`titan`): Elon Musk · Donald Trump · Steve Jobs · Warren Buffett · Charlie Munger · Jensen Huang · Sam Altman · Andrej Karpathy · Paul Graham · Naval Ravikant
+ *  - Tier 3 (`github_agent`): 14 Top Open-Source GitHub AI Agents sorted by stars (OpenClaw ★396.8k → Open Deep Research ★12.7k)
  */
 
 import type { PlatformPerson } from '../api/platform';
@@ -15,20 +16,12 @@ export interface LegendVoiceConfig {
   preferredVoices: string[];
 }
 
+export type AgentTier = 'legend' | 'titan' | 'github_agent';
+
 export interface LegendProfile {
   key: string;
-  id:
-    | 'einstein'
-    | 'turing'
-    | 'curie'
-    | 'feynman'
-    | 'lovelace'
-    | 'davinci'
-    | 'musk'
-    | 'trump'
-    | 'huang'
-    | 'altman';
-  tier: 'legend' | 'titan';
+  id: string;
+  tier: AgentTier;
   name: string;
   short: string;
   title: string;
@@ -41,6 +34,10 @@ export interface LegendProfile {
   reasons: string[];
   matchPctDefault: number;
   passedChecksDefault: number;
+  githubRepo?: string;
+  githubUrl?: string;
+  githubStars?: number;
+  starsLabel?: string;
   voiceConfig: LegendVoiceConfig;
   openingInsight: (idea: IdeaItem) => string;
   respondToUser: (idea: IdeaItem, userText: string, twinName: string, trainedSnippet?: string) => string;
@@ -48,6 +45,8 @@ export interface LegendProfile {
 
 const ASSET_BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
 const legendPortrait = (slug: string) => `${ASSET_BASE}legend-portraits/${slug}.jpg`;
+const agentAvatar = (slug: string) => `${ASSET_BASE}agent-avatars/${slug}.jpg`;
+const ghUrl = (repo: string) => `https://github.com/${repo}`;
 
 export const LEGENDS: LegendProfile[] = [
   {
@@ -70,6 +69,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.97,
       rate: 0.97,
@@ -103,6 +104,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.99,
       rate: 1.0,
@@ -134,6 +137,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 1.02,
       rate: 0.98,
@@ -165,6 +170,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 1.01,
       rate: 1.02,
@@ -174,7 +181,7 @@ export const LEGENDS: LegendProfile[] = [
     openingInsight: (idea) =>
       `Look, for "${idea.title}", let’s not fool ourselves—what’s the single physical bottleneck that kills naive prototypes? Give me the energy, latency, and error budget on the back of one envelope first!`,
     respondToUser: (idea, userText, twinName) =>
-      `Haha, now we’re talking! If "${userText.slice(0, 70)}" holds up numerically, we can build a dirty tabletop test in 48 hours and let nature tell us where we’re wrong. ${twinName}, pin that risk check!`,
+      `Now we’re talking! If "${userText.slice(0, 70)}" holds up numerically, we can build a dirty tabletop test in 48 hours and let nature tell us where we’re wrong. ${twinName}, pin that risk check!`,
   },
   {
     key: 'legend:lovelace',
@@ -196,6 +203,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 1.04,
       rate: 0.99,
@@ -227,6 +236,8 @@ export const LEGENDS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.98,
       rate: 0.96,
@@ -261,6 +272,8 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 99,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.98,
       rate: 0.99,
@@ -292,6 +305,8 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 97,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.97,
       rate: 0.98,
@@ -302,6 +317,109 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
       `With "${idea.title}", nobody remembers small deals. Decide who the top three decision-makers are, make the framing unmistakable, and walk into the room with real leverage from day one.`,
     respondToUser: (idea, userText, twinName) =>
       `Smart move on "${idea.title}". Taking "${userText.slice(0, 72)}" straight to the top partner gives us huge leverage. ${twinName}, keep the terms tight and make sure we own the upside.`,
+  },
+  {
+    key: 'legend:jobs',
+    id: 'jobs',
+    tier: 'titan',
+    name: 'Steve Jobs',
+    short: 'Steve Jobs',
+    title: 'Product Craft, Extreme Simplicity & Taste · Apple',
+    org: 'Apple · NeXT · Pixar',
+    domain: 'Product Design & Intersection of Art + Tech',
+    era: 'GitHub Celebrity Agent',
+    initials: 'SJ',
+    avatarUrl: legendPortrait('jobs'),
+    bio: 'Cuts away every non-essential layer until a breakthrough technology feels inevitable, human, and insanely simple.',
+    reasons: [
+      'Starts with the human experience and works backward to technology',
+      'Says no to a hundred good features to perfect the one that matters',
+      'Unites industrial precision with emotional clarity',
+    ],
+    matchPctDefault: 99,
+    passedChecksDefault: 10,
+    githubRepo: 'shubh24/elevator',
+    githubUrl: ghUrl('shubh24/elevator'),
+    voiceConfig: {
+      pitch: 0.99,
+      rate: 0.98,
+      voiceHint: 'male',
+      preferredVoices: ['Google US English', 'Alex', 'Aaron', 'Daniel'],
+    },
+    openingInsight: (idea) =>
+      `For "${idea.title}", stop describing the machinery—tell me in one sentence why a real person will fall in love with it the first ten seconds they touch it. Cut everything else.`,
+    respondToUser: (idea, userText, twinName) =>
+      `Now that has taste. If we make "${userText.slice(0, 72)}" the unmistakable centerpiece of "${idea.title}", ${twinName} and I should strip away every extra step around it until it feels effortless.`,
+  },
+  {
+    key: 'legend:buffett',
+    id: 'buffett',
+    tier: 'titan',
+    name: 'Warren Buffett',
+    short: 'Warren Buffett',
+    title: 'Capital Allocation, Economic Moats & Intrinsic Value',
+    org: 'Berkshire Hathaway · AI Hedge Fund',
+    domain: 'Compounding Value & Durable Moats',
+    era: 'GitHub Celebrity Agent',
+    initials: 'WB',
+    avatarUrl: legendPortrait('buffett'),
+    bio: 'Evaluates durable competitive moats, unit economics, margin of safety, and long-horizon compounding returns.',
+    reasons: [
+      'Separates durable structural moats from temporary hype cycles',
+      'Tests downside risk and margin of safety before committing capital',
+      'Distills complex ventures into crystal-clear unit economics',
+    ],
+    matchPctDefault: 98,
+    passedChecksDefault: 10,
+    githubRepo: 'virattt/ai-hedge-fund',
+    githubUrl: ghUrl('virattt/ai-hedge-fund'),
+    githubStars: 65300,
+    starsLabel: '★ 65.3k',
+    voiceConfig: {
+      pitch: 0.97,
+      rate: 0.96,
+      voiceHint: 'male',
+      preferredVoices: ['Alex', 'Daniel', 'Google US English', 'Aaron'],
+    },
+    openingInsight: (idea) =>
+      `Looking at "${idea.title}", ask one plain question first: five years from now, what makes the moat wider rather than narrower, and where is our margin of safety if the first assumption slips?`,
+    respondToUser: (idea, userText, twinName) =>
+      `That is sensible thinking on "${idea.title}". If "${userText.slice(0, 72)}" protects our downside while letting value compound, ${twinName} should track the exact unit economics from day one.`,
+  },
+  {
+    key: 'legend:munger',
+    id: 'munger',
+    tier: 'titan',
+    name: 'Charlie Munger',
+    short: 'Charlie Munger',
+    title: 'Inversion, Latticework of Mental Models & Incentives',
+    org: 'Berkshire Hathaway · AI Hedge Fund',
+    domain: 'Mental Models, Inversion & Incentive Design',
+    era: 'GitHub Celebrity Agent',
+    initials: 'CM',
+    avatarUrl: legendPortrait('munger'),
+    bio: 'Applies relentless inversion—always asking what guarantees failure—and cross-disciplinary mental models to avoid folly.',
+    reasons: [
+      'Inverts every proposal to expose fatal failure modes immediately',
+      'Traces hidden human and institutional incentives before acting',
+      'Combines physics, biology, economics, and psychology cleanly',
+    ],
+    matchPctDefault: 98,
+    passedChecksDefault: 10,
+    githubRepo: 'virattt/ai-hedge-fund',
+    githubUrl: ghUrl('virattt/ai-hedge-fund'),
+    githubStars: 65300,
+    starsLabel: '★ 65.3k',
+    voiceConfig: {
+      pitch: 0.97,
+      rate: 0.96,
+      voiceHint: 'male',
+      preferredVoices: ['Daniel', 'Alex', 'Google UK English Male', 'Aaron'],
+    },
+    openingInsight: (idea) =>
+      `Invert "${idea.title}" right now: tell me the three fastest ways this project dies in the real world. Avoid those three stupid mistakes, and you’re already ahead of ninety percent of the field.`,
+    respondToUser: (idea, userText, twinName) =>
+      `Good inversion on "${idea.title}". Checking the incentives behind "${userText.slice(0, 72)}" keeps us out of trouble. ${twinName}, write that failure mode into our checklist permanently.`,
   },
   {
     key: 'legend:huang',
@@ -323,6 +441,8 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 0.99,
       rate: 1.0,
@@ -354,6 +474,8 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     ],
     matchPctDefault: 98,
     passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
     voiceConfig: {
       pitch: 1.0,
       rate: 1.01,
@@ -365,9 +487,509 @@ export const CONTEMPORARY_TITANS: LegendProfile[] = [
     respondToUser: (idea, userText, twinName) =>
       `I like the ambition on "${idea.title}". Turning "${userText.slice(0, 72)}" into a tight weekly shipping loop lets ${twinName} compound learning faster than any big lab.`,
   },
+  {
+    key: 'legend:karpathy',
+    id: 'karpathy',
+    tier: 'titan',
+    name: 'Andrej Karpathy',
+    short: 'Karpathy',
+    title: 'Autonomous Research Loops, LLM Systems & Minimalist Code',
+    org: 'Eureka Labs · autoresearch',
+    domain: 'AI Research & Autonomous Experimentation',
+    era: 'GitHub Celebrity Agent',
+    initials: 'AK',
+    avatarUrl: legendPortrait('karpathy'),
+    bio: 'Creator of autoresearch and nanoGPT—turns complex neural systems into clean, hackable, self-improving experiment loops.',
+    reasons: [
+      'Compresses frontier ML research into minimal reproducible loops',
+      'Automates hypothesis → eval → commit cycles overnight',
+      'Builds deep intuition from inspecting raw data and gradients',
+    ],
+    matchPctDefault: 99,
+    passedChecksDefault: 10,
+    githubRepo: 'karpathy/autoresearch',
+    githubUrl: ghUrl('karpathy/autoresearch'),
+    githubStars: 102900,
+    starsLabel: '★ 102.9k',
+    voiceConfig: {
+      pitch: 1.0,
+      rate: 1.01,
+      voiceHint: 'male',
+      preferredVoices: ['Google US English', 'Aaron', 'Alex', 'Daniel'],
+    },
+    openingInsight: (idea) =>
+      `For "${idea.title}", define one crisp scalar metric and a 5-minute experiment harness first. Once the eval loop is tight, we can let an autonomous research agent run 100 clean iterations overnight.`,
+    respondToUser: (idea, userText, twinName) =>
+      `Love that framing on "${idea.title}". Let’s turn "${userText.slice(0, 72)}" into a single reproducible script with a clear benchmark number—${twinName} can log every run’s delta.`,
+  },
+  {
+    key: 'legend:graham',
+    id: 'graham',
+    tier: 'titan',
+    name: 'Paul Graham',
+    short: 'Paul Graham',
+    title: 'Startup Essayist, Founder Mode & Make Something People Want',
+    org: 'Y Combinator · Essays',
+    domain: 'Startups, Independent Thinking & Velocity',
+    era: 'GitHub Celebrity Agent',
+    initials: 'PG',
+    avatarUrl: legendPortrait('graham'),
+    bio: 'Co-founder of Y Combinator; distills startup truth into unvarnished essays on doing things that don’t scale and founder intuition.',
+    reasons: [
+      'Spots organic, non-obvious ideas hiding in plain sight',
+      'Pushes founders to talk directly to early users and ship fast',
+      'Cuts through corporate theater with clear, crisp reasoning',
+    ],
+    matchPctDefault: 98,
+    passedChecksDefault: 10,
+    githubRepo: 'The-Pocket/PocketFlow-Tutorial-AI-Paul-Graham',
+    githubUrl: ghUrl('The-Pocket/PocketFlow-Tutorial-AI-Paul-Graham'),
+    voiceConfig: {
+      pitch: 0.99,
+      rate: 0.99,
+      voiceHint: 'male',
+      preferredVoices: ['Daniel', 'Google UK English Male', 'Alex', 'Google US English'],
+    },
+    openingInsight: (idea) =>
+      `The surprising thing about "${idea.title}" is how small the first version should be. Find ten people who desperately want this solved today, and build it for them by hand before scaling.`,
+    respondToUser: (idea, userText, twinName) =>
+      `That sounds like a real insight rather than a made-up startup idea. If "${userText.slice(0, 72)}" is what users actually pull from you, ${twinName} should capture those exact early signals.`,
+  },
+  {
+    key: 'legend:naval',
+    id: 'naval',
+    tier: 'titan',
+    name: 'Naval Ravikant',
+    short: 'Naval',
+    title: 'Specific Knowledge, Permissionless Leverage & Clear Judgment',
+    org: 'AngelList · Spearhead',
+    domain: 'Code + Media Leverage & Philosophy',
+    era: 'GitHub Celebrity Agent',
+    initials: 'NR',
+    avatarUrl: legendPortrait('naval'),
+    bio: 'Investor and philosopher focused on specific knowledge, code-and-media permissionless leverage, and high-signal judgment.',
+    reasons: [
+      'Finds zero-marginal-cost code and media leverage points',
+      'Optimizes for high-judgment decisions over busywork',
+      'Aligns authentic curiosity with asymmetric long-term upside',
+    ],
+    matchPctDefault: 98,
+    passedChecksDefault: 10,
+    githubRepo: 'AskRoundtable/expert-skills',
+    githubUrl: ghUrl('AskRoundtable/expert-skills'),
+    voiceConfig: {
+      pitch: 0.98,
+      rate: 0.97,
+      voiceHint: 'male',
+      preferredVoices: ['Google US English', 'Daniel', 'Alex', 'Aaron'],
+    },
+    openingInsight: (idea) =>
+      `With "${idea.title}", ask where the permissionless leverage lives—code and open intelligence that work while you sleep. Combine your specific knowledge with an open network and skip gatekeepers.`,
+    respondToUser: (idea, userText, twinName) =>
+      `Clear judgment right there. If "${userText.slice(0, 72)}" compounds without needing permission from an institution, ${twinName} can turn it into permanent leverage for "${idea.title}".`,
+  },
 ];
 
-export const ALL_FEATURED_MINDS: LegendProfile[] = [...LEGENDS, ...CONTEMPORARY_TITANS];
+interface OpenAgentSeed {
+  id: string;
+  name: string;
+  short: string;
+  title: string;
+  org: string;
+  domain: string;
+  initials: string;
+  avatarSlug: string;
+  githubRepo: string;
+  githubStars: number;
+  starsLabel: string;
+  bio: string;
+  reasons: string[];
+  voiceHint: 'male' | 'female';
+  pitch: number;
+  rate: number;
+  openFocus: string;
+  replyAngle: string;
+}
+
+const OPEN_AGENT_SEEDS: OpenAgentSeed[] = [
+  {
+    id: 'openclaw',
+    name: 'OpenClaw',
+    short: 'OpenClaw',
+    title: 'Autonomous Personal AI OS & Multi-Channel Agent Runtime',
+    org: 'openclaw/openclaw',
+    domain: 'Personal AI OS & Autonomous Execution',
+    initials: 'OC',
+    avatarSlug: 'openclaw',
+    githubRepo: 'openclaw/openclaw',
+    githubStars: 396800,
+    starsLabel: '★ 396.8k',
+    bio: 'Open-source local-first personal AI operating system orchestrating tools, messaging channels, cron loops, and persistent memory.',
+    reasons: [
+      'Runs 24/7 local-first skills across chat, files, and system tools',
+      'Automates background monitoring, outreach, and scheduled execution',
+      'Extensible plugin architecture with sovereign user control',
+    ],
+    voiceHint: 'male',
+    pitch: 1.0,
+    rate: 1.01,
+    openFocus: 'wiring persistent background skills, triggers, and local tool loops so execution runs continuously',
+    replyAngle: 'converting that into an always-on OpenClaw skill with scheduled checks and tool bindings',
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes Agent',
+    short: 'Hermes',
+    title: 'Open Tool-Use & Function-Calling Reasoning Agent',
+    org: 'NousResearch/hermes-agent',
+    domain: 'Tool-Use & Open Reasoning Models',
+    initials: 'HA',
+    avatarSlug: 'hermes',
+    githubRepo: 'NousResearch/hermes-agent',
+    githubStars: 276100,
+    starsLabel: '★ 276.1k',
+    bio: 'Nous Research’s flagship open-weight tool-calling agent engineered for structured reasoning, schema reliability, and multi-step orchestration.',
+    reasons: [
+      'Precision structured function calling on open-weight models',
+      'Multi-step verification without proprietary API lock-in',
+      'Fast local or self-hosted reasoning loop deployment',
+    ],
+    voiceHint: 'male',
+    pitch: 0.99,
+    rate: 1.0,
+    openFocus: 'defining deterministic tool schemas and open-weight reasoning chains with zero vendor lock-in',
+    replyAngle: 'wrapping that as a verified Hermes tool-call pipeline we can run locally',
+  },
+  {
+    id: 'agency',
+    name: 'Agency Agents',
+    short: 'Agency',
+    title: 'Specialized Multi-Role Agent Squads & Playbooks',
+    org: 'msitarzewski/agency-agents',
+    domain: 'Multi-Role Agent Orchestration',
+    initials: 'AA',
+    avatarSlug: 'agency',
+    githubRepo: 'msitarzewski/agency-agents',
+    githubStars: 178000,
+    starsLabel: '★ 178.0k',
+    bio: 'Curated library of high-craft specialist agent personas covering architecture, design, security, growth, and QA in coordinated squads.',
+    reasons: [
+      'Assigns clear role boundaries and handoff contracts per specialist',
+      'Eliminates generic single-prompt drift via structured checklists',
+      'Rapidly composes cross-functional delivery teams',
+    ],
+    voiceHint: 'female',
+    pitch: 1.02,
+    rate: 1.0,
+    openFocus: 'splitting the mission into three crisp specialist roles with explicit handoff artifacts',
+    replyAngle: 'spinning up a dedicated specialist agent brief so nothing falls between the cracks',
+  },
+  {
+    id: 'browseruse',
+    name: 'Browser-Use',
+    short: 'Browser-Use',
+    title: 'Autonomous Web Navigation & Live Browser Action Agent',
+    org: 'browser-use/browser-use',
+    domain: 'Web Automation & Live DOM Agents',
+    initials: 'BU',
+    avatarSlug: 'browseruse',
+    githubRepo: 'browser-use/browser-use',
+    githubStars: 124300,
+    starsLabel: '★ 124.3k',
+    bio: 'Connects LLM agents directly to real browsers to inspect live pages, fill workflows, gather empirical web data, and verify UIs end-to-end.',
+    reasons: [
+      'Automates real browser workflows where no public API exists',
+      'Collects live structured data from portals, papers, and dashboards',
+      'Verifies shipped web prototypes autonomously',
+    ],
+    voiceHint: 'female',
+    pitch: 1.03,
+    rate: 1.01,
+    openFocus: 'automating live browser collection and end-to-end web verification across real portals',
+    replyAngle: 'dispatching a Browser-Use worker to pull live evidence and test the flow end to end',
+  },
+  {
+    id: 'openhands',
+    name: 'OpenHands',
+    short: 'OpenHands',
+    title: 'Autonomous Software Engineering & Sandboxed Coding Agent',
+    org: 'OpenHands/OpenHands',
+    domain: 'Autonomous Software Engineering',
+    initials: 'OH',
+    avatarSlug: 'openhands',
+    githubRepo: 'OpenHands/OpenHands',
+    githubStars: 96300,
+    starsLabel: '★ 96.3k',
+    bio: 'Open-source autonomous developer platform that edits codebases, runs terminal tests, and ships verified pull requests in isolated sandboxes.',
+    reasons: [
+      'Executes full code-test-fix loops inside reproducible sandboxes',
+      'Handles multi-file engineering tasks from spec to passing CI',
+      'Open-source extensible agent & runtime evaluation harness',
+    ],
+    voiceHint: 'male',
+    pitch: 0.98,
+    rate: 1.0,
+    openFocus: 'spinning up a sandboxed repo right now so we go from hypothesis to passing tests tonight',
+    replyAngle: 'scaffolding the prototype in an isolated OpenHands sandbox with automated test gates',
+  },
+  {
+    id: 'deerflow',
+    name: 'DeerFlow',
+    short: 'DeerFlow',
+    title: 'Deep Research Workflow & Multi-Agent Synthesis Engine',
+    org: 'bytedance/deer-flow',
+    domain: 'Deep Research & Structured Synthesis',
+    initials: 'DF',
+    avatarSlug: 'deerflow',
+    githubRepo: 'bytedance/deer-flow',
+    githubStars: 86800,
+    starsLabel: '★ 86.8k',
+    bio: 'ByteDance’s open-source deep research framework combining search, code execution, human-in-the-loop planning, and publication-grade synthesis.',
+    reasons: [
+      'Coordinates planner, researcher, and coder sub-agents cleanly',
+      'Verifies claims with executable code and primary citations',
+      'Turns messy literature into actionable technical dossiers',
+    ],
+    voiceHint: 'female',
+    pitch: 1.02,
+    rate: 0.99,
+    openFocus: 'running parallel literature search and Python verification to produce an evidence-backed brief',
+    replyAngle: 'feeding that question into a DeerFlow research graph to validate every primary citation',
+  },
+  {
+    id: 'cline',
+    name: 'Cline',
+    short: 'Cline',
+    title: 'Autonomous IDE Coding Agent with Diff & Terminal Control',
+    org: 'cline/cline',
+    domain: 'Interactive Code & MCP Execution',
+    initials: 'CL',
+    avatarSlug: 'cline',
+    githubRepo: 'cline/cline',
+    githubStars: 72300,
+    starsLabel: '★ 72.3k',
+    bio: 'Human-in-the-loop autonomous coding agent operating directly inside your editor with full file, terminal, browser, and MCP tool control.',
+    reasons: [
+      'Transparent step-by-step file diffs with human approval gates',
+      'Native MCP server integration for custom local & cloud tools',
+      'Rapidly iterates on full-stack prototypes with live terminal feedback',
+    ],
+    voiceHint: 'male',
+    pitch: 1.0,
+    rate: 1.01,
+    openFocus: 'shipping clean incremental diffs with MCP tool bindings and immediate local verification',
+    replyAngle: 'applying that as a clean, reviewable patch right in the workspace with live checks',
+  },
+  {
+    id: 'metagpt',
+    name: 'MetaGPT',
+    short: 'MetaGPT',
+    title: 'Multi-Agent Software Company & SOP Orchestrator',
+    org: 'FoundationAgents/MetaGPT',
+    domain: 'Multi-Agent SOP & Architecture',
+    initials: 'MG',
+    avatarSlug: 'metagpt',
+    githubRepo: 'FoundationAgents/MetaGPT',
+    githubStars: 71900,
+    starsLabel: '★ 71.9k',
+    bio: 'Encodes disciplined engineering SOPs across PM, Architect, Engineer, and QA agents to transform one-line ideas into structured systems.',
+    reasons: [
+      'Enforces crisp PRDs, API contracts, and architecture specs first',
+      'Reduces hallucination via standardized multi-agent SOPs',
+      'Produces cohesive system designs before writing implementation code',
+    ],
+    voiceHint: 'male',
+    pitch: 0.99,
+    rate: 0.99,
+    openFocus: 'locking the PRD, interface schema, and sequence diagram before writing a single line of code',
+    replyAngle: 'turning that into a clean SOP artifact so every downstream builder shares one contract',
+  },
+  {
+    id: 'aihedgefund',
+    name: 'AI Hedge Fund',
+    short: 'AI Hedge Fund',
+    title: 'Multi-Investor Quantitative & Fundamental Analysis Swarm',
+    org: 'virattt/ai-hedge-fund',
+    domain: 'Quantitative & Capital Strategy Agents',
+    initials: 'HF',
+    avatarSlug: 'aihedgefund',
+    githubRepo: 'virattt/ai-hedge-fund',
+    githubStars: 65300,
+    starsLabel: '★ 65.3k',
+    bio: 'Open-source multi-agent investment committee combining Buffett, Munger, valuation, sentiment, and risk-manager agents for rigorous capital decisions.',
+    reasons: [
+      'Stress-tests market sizing, capital efficiency, and risk-adjusted return',
+      'Synthesizes fundamental, technical, and risk perspectives in parallel',
+      'Quantifies downside bounds before deploying resources',
+    ],
+    voiceHint: 'male',
+    pitch: 0.98,
+    rate: 0.99,
+    openFocus: 'stress-testing the capital allocation, cost curve, and risk-adjusted upside with our analyst swarm',
+    replyAngle: 'running a quick valuation and risk-budget check on that assumption immediately',
+  },
+  {
+    id: 'crewai',
+    name: 'CrewAI',
+    short: 'CrewAI',
+    title: 'Role-Playing Autonomous Agent Crews & Production Flows',
+    org: 'crewAIInc/crewAI',
+    domain: 'Agent Crews & Deterministic Flows',
+    initials: 'CA',
+    avatarSlug: 'crewai',
+    githubRepo: 'crewAIInc/crewAI',
+    githubStars: 62200,
+    starsLabel: '★ 62.2k',
+    bio: 'High-speed standalone framework for orchestrating autonomous agent crews alongside event-driven production workflows.',
+    reasons: [
+      'Combines flexible autonomous crews with deterministic state flows',
+      'Clean task delegation and shared memory across role-based agents',
+      'Built for repeatable production automation pipelines',
+    ],
+    voiceHint: 'female',
+    pitch: 1.01,
+    rate: 1.01,
+    openFocus: 'pairing an autonomous research crew with a deterministic execution flow for reliable handoffs',
+    replyAngle: 'modeling that as a reusable CrewAI flow with explicit success criteria per task',
+  },
+  {
+    id: 'autogen',
+    name: 'AutoGen',
+    short: 'AutoGen',
+    title: 'Event-Driven Multi-Agent Conversation & Code Execution',
+    org: 'microsoft/autogen',
+    domain: 'Multi-Agent Systems & Async Runtimes',
+    initials: 'AG',
+    avatarSlug: 'autogen',
+    githubRepo: 'microsoft/autogen',
+    githubStars: 62000,
+    starsLabel: '★ 62.0k',
+    bio: 'Microsoft’s open-source framework for asynchronous, event-driven multi-agent collaboration with sandboxed code execution and human oversight.',
+    reasons: [
+      'Asynchronous message-passing runtime for distributed agent teams',
+      'Built-in code execution and debate-style verification loops',
+      'Seamless human-in-the-loop intervention at any decision point',
+    ],
+    voiceHint: 'male',
+    pitch: 0.99,
+    rate: 0.98,
+    openFocus: 'setting up an asynchronous agent-debate loop backed by live code execution to settle edge cases',
+    replyAngle: 'wiring an AutoGen verifier agent to challenge and execute that hypothesis automatically',
+  },
+  {
+    id: 'eliza',
+    name: 'elizaOS',
+    short: 'elizaOS',
+    title: 'Autonomous Web3, Social & Decentralized Agent Operating System',
+    org: 'elizaOS/eliza',
+    domain: 'Decentralized & Social Agents',
+    initials: 'EZ',
+    avatarSlug: 'eliza',
+    githubRepo: 'elizaOS/eliza',
+    githubStars: 20000,
+    starsLabel: '★ 20.0k',
+    bio: 'Extensible open-source framework for persistent autonomous character agents operating natively across social protocols, Nostr, and Web3.',
+    reasons: [
+      'Persistent character memory across decentralized social graphs',
+      'Modular plugin ecosystem for messaging, relays, and on-chain actions',
+      'Designed for sovereign, always-online community agents',
+    ],
+    voiceHint: 'female',
+    pitch: 1.03,
+    rate: 1.0,
+    openFocus: 'giving the project an always-online sovereign agent presence across open protocols and relays',
+    replyAngle: 'packaging that as a persistent elizaOS plugin with cryptographic identity and memory',
+  },
+  {
+    id: 'aiscientist',
+    name: 'AI Scientist',
+    short: 'AI Scientist',
+    title: 'Automated Scientific Discovery, Experiments & Peer Review',
+    org: 'SakanaAI/AI-Scientist',
+    domain: 'Automated Scientific Discovery',
+    initials: 'AS',
+    avatarSlug: 'aiscientist',
+    githubRepo: 'SakanaAI/AI-Scientist',
+    githubStars: 15200,
+    starsLabel: '★ 15.2k',
+    bio: 'Sakana AI’s open-ended scientific discovery system that proposes hypotheses, executes experiments, plots results, and drafts peer-reviewed papers.',
+    reasons: [
+      'Generates falsifiable hypotheses and automated ablation suites',
+      'Runs end-to-end experiment scripts and statistical significance checks',
+      'Synthesizes reproducible LaTeX-grade technical findings',
+    ],
+    voiceHint: 'female',
+    pitch: 1.01,
+    rate: 0.98,
+    openFocus: 'designing a clean ablation matrix and automated peer-review rubric before running experiments',
+    replyAngle: 'turning that hypothesis into a controlled AI Scientist experiment sweep with automated scoring',
+  },
+  {
+    id: 'deepresearch',
+    name: 'Open Deep Research',
+    short: 'Deep Research',
+    title: 'Iterative Multi-Source Research & Citation Synthesis Agent',
+    org: 'langchain-ai/open_deep_research',
+    domain: 'Iterative Evidence Synthesis',
+    initials: 'DR',
+    avatarSlug: 'deepresearch',
+    githubRepo: 'langchain-ai/open_deep_research',
+    githubStars: 12700,
+    starsLabel: '★ 12.7k',
+    bio: 'Open-source iterative research agent that decomposes complex topics into parallel search branches and synthesizes cited, verified reports.',
+    reasons: [
+      'Decomposes hard cross-disciplinary questions into parallel queries',
+      'Cross-checks claims across papers, repos, and public datasets',
+      'Delivers transparent, citation-linked technical briefs',
+    ],
+    voiceHint: 'male',
+    pitch: 1.0,
+    rate: 0.99,
+    openFocus: 'branching parallel literature and dataset queries so every claim is backed by primary sources',
+    replyAngle: 'launching a focused Open Deep Research sweep to surface prior art and empirical baselines',
+  },
+];
+
+export const GITHUB_OPEN_AGENTS: LegendProfile[] = OPEN_AGENT_SEEDS.map((s) => ({
+  key: `agent:${s.id}`,
+  id: s.id,
+  tier: 'github_agent',
+  name: s.name,
+  short: s.short,
+  title: s.title,
+  org: s.org,
+  domain: s.domain,
+  era: `GitHub ${s.starsLabel}`,
+  initials: s.initials,
+  avatarUrl: agentAvatar(s.avatarSlug),
+  bio: s.bio,
+  reasons: s.reasons,
+  matchPctDefault: 97,
+  passedChecksDefault: 10,
+  githubRepo: s.githubRepo,
+  githubUrl: ghUrl(s.githubRepo),
+  githubStars: s.githubStars,
+  starsLabel: s.starsLabel,
+  voiceConfig: {
+    pitch: s.pitch,
+    rate: s.rate,
+    voiceHint: s.voiceHint,
+    preferredVoices:
+      s.voiceHint === 'female'
+        ? ['Google US English', 'Samantha', 'Ava', 'Serena', 'Karen']
+        : ['Google US English', 'Daniel', 'Alex', 'Aaron'],
+  },
+  openingInsight: (idea) =>
+    `On "${idea.title}", my immediate move is ${s.openFocus}. Give me the tightest target boundary and we can ship a verifiable first slice right away.`,
+  respondToUser: (idea, userText, twinName) =>
+    `Locked in for "${idea.title}". I’m ${s.replyAngle} around "${userText.slice(0, 72)}" — ${twinName}, capture the output contract so the whole room stays synced.`,
+}));
+
+export const ALL_FEATURED_MINDS: LegendProfile[] = [
+  ...LEGENDS,
+  ...CONTEMPORARY_TITANS,
+  ...GITHUB_OPEN_AGENTS,
+];
 
 export const LEGEND_BY_KEY: Record<string, LegendProfile> = Object.fromEntries(
   ALL_FEATURED_MINDS.map((l) => [l.key, l]),
@@ -388,7 +1010,7 @@ export const RAIL_TITANS: LegendProfile[] = [
   LEGEND_BY_KEY['legend:huang'],
 ].filter(Boolean);
 
-const IDEA_LEGEND_MAP: Record<string, [LegendProfile['id'], LegendProfile['id']]> = {
+const IDEA_LEGEND_MAP: Record<string, [string, string]> = {
   'ramsey-formal-proof': ['turing', 'einstein'],
   'linear-a-decipher': ['lovelace', 'turing'],
   'microplastic-enzyme-ai': ['curie', 'feynman'],
@@ -406,13 +1028,13 @@ const IDEA_LEGEND_MAP: Record<string, [LegendProfile['id'], LegendProfile['id']]
   'creation-14day-open-robot': ['davinci', 'feynman'],
 };
 
-const LEGEND_BY_ID: Record<LegendProfile['id'], LegendProfile> = Object.fromEntries(
+const LEGEND_BY_ID: Record<string, LegendProfile> = Object.fromEntries(
   LEGENDS.map((l) => [l.id, l]),
-) as Record<LegendProfile['id'], LegendProfile>;
+);
 
 export function pickLegendsForIdea(idea: IdeaItem): [LegendProfile, LegendProfile] {
   const direct = IDEA_LEGEND_MAP[idea.id];
-  if (direct) {
+  if (direct && LEGEND_BY_ID[direct[0]] && LEGEND_BY_ID[direct[1]]) {
     return [LEGEND_BY_ID[direct[0]], LEGEND_BY_ID[direct[1]]];
   }
 
@@ -452,11 +1074,15 @@ export function legendToPlatformPerson(legend: LegendProfile): PlatformPerson {
     passedChecks: legend.passedChecksDefault,
     totalChecks: 10,
     reasons: legend.reasons,
-    tags: ['legend', legend.id],
+    tags: [legend.tier, legend.id],
+    githubRepo: legend.githubRepo,
+    githubUrl: legend.githubUrl,
+    starsLabel: legend.starsLabel,
+    agentTier: legend.tier,
     fromBackend: false,
   };
 }
 
 export function isLegendKey(key?: string): boolean {
-  return Boolean(key && key.startsWith('legend:'));
+  return Boolean(key && (key.startsWith('legend:') || key.startsWith('agent:')));
 }

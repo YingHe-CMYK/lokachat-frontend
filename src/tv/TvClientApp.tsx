@@ -64,7 +64,6 @@ import {
   IconPhone,
   IconPhoneOff,
   IconPlay,
-  IconPlus,
   IconRefresh,
   IconSearch,
   IconSend,
@@ -1745,7 +1744,7 @@ export const TvClientApp: React.FC = () => {
             </span>
           </div>
 
-          {/* 6 Pure Ceramic Circular Icon Buttons (Unified 15.5px optical geometry) */}
+          {/* 5 Pure Ceramic Circular Icon Buttons (Unified 15.5px optical geometry) */}
           <div className="tv-toolbar">
             <button
               type="button"
@@ -1807,22 +1806,11 @@ export const TvClientApp: React.FC = () => {
               type="button"
               className="tv-icon-circle"
               onClick={() => setActiveModal('directory')}
-              title={`Search ${corpusCount.toLocaleString()} Builders`}
-              aria-label={`Search ${corpusCount.toLocaleString()} Builders`}
+              title={`Search Legends, GitHub Agents & ${corpusCount.toLocaleString()} Builders`}
+              aria-label={`Search Legends, GitHub Agents & ${corpusCount.toLocaleString()} Builders`}
               data-tip={`Directory (${corpusCount.toLocaleString()})`}
             >
               <IconSearch size={15.5} />
-            </button>
-
-            <button
-              type="button"
-              className="tv-icon-circle tv-icon-circle-solid"
-              onClick={() => setActiveModal('launch')}
-              title="Launch Idea"
-              aria-label="Launch Idea"
-              data-tip="Launch Idea"
-            >
-              <IconPlus size={15.5} />
             </button>
           </div>
         </header>
@@ -2535,7 +2523,7 @@ export const TvClientApp: React.FC = () => {
         </div>
       </div>
 
-      {/* All 5 Studio Modals */}
+      {/* Studio Modals */}
       <StudioModals
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
@@ -2551,13 +2539,6 @@ export const TvClientApp: React.FC = () => {
         corpusCount={corpusCount}
         apiConnected={apiConnected}
         onPullPersonIntoCall={(person) => void startCallSession(selectedIdea, [person])}
-        onLaunchIdea={(newIdea) => {
-          setIdeas((prev) => [newIdea, ...prev]);
-          setHighlightedIdeaId(newIdea.id);
-          setAiringIdx(0);
-          setScreenState('broadcast');
-          showToast(`Broadcasted "${newIdea.title}" live to river`);
-        }}
         onToast={showToast}
       />
 

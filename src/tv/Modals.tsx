@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { listPeople, type PlatformPerson, type TwinTrainingEntry } from '../api/platform';
+import {
+  fetchGitHubAgents,
+  listPeople,
+  type PlatformPerson,
+  type TwinTrainingEntry,
+} from '../api/platform';
 import {
   nostrClient,
   type NostrConfig,
   type NostrEventRecord,
   type NostrIdentitySnapshot,
 } from '../nostr/nostrClient';
+import { searchLocalFounders } from './ideasData';
 import {
-  searchLocalFounders,
-  type ChannelId,
-  type IdeaItem,
-} from './ideasData';
-import {
-  ALL_FEATURED_MINDS,
+  CONTEMPORARY_TITANS,
+  GITHUB_OPEN_AGENTS,
+  LEGENDS,
   legendToPlatformPerson,
 } from './legendsData';
 import {
@@ -29,14 +32,14 @@ import {
   IconSearch,
   IconShield,
   IconSliders,
-  IconSpark,
   IconTerminal,
   IconTrash,
   IconUnlock,
   IconX,
 } from './Icons';
 
-export type ActiveModalType = null | 'nostr' | 'models' | 'sources' | 'directory' | 'launch';
+export type ActiveModalType = null | 'nostr' | 'models' | 'sources' | 'directory';
+type DirectoryCategory = 'all' | 'legends' | 'github' | 'founders';
 
 interface StudioModalsProps {
   activeModal: ActiveModalType;
@@ -53,7 +56,6 @@ interface StudioModalsProps {
   corpusCount: number;
   apiConnected: boolean;
   onPullPersonIntoCall: (person: PlatformPerson) => void;
-  onLaunchIdea: (idea: IdeaItem) => void;
   onToast: (msg: string) => void;
 }
 
@@ -117,7 +119,6 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   corpusCount,
   apiConnected,
   onPullPersonIntoCall,
-  onLaunchIdea,
   onToast,
 }) => {
   // ---------------- Nostr E2EE State ----------------
@@ -154,19 +155,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   }, [activeModal, initialSourcesTab]);
 
   // ---------------- Directory State ----------------
+  const [dirCategory, setDirCategory] = useState<DirectoryCategory>('all');
   const [dirQuery, setDirQuery] = useState('');
   const [dirPeople, setDirPeople] = useState<PlatformPerson[]>([]);
   const [dirTotal, setDirTotal] = useState(corpusCount);
   const [dirLoading, setDirLoading] = useState(false);
   const [dirSource, setDirSource] = useState<'backend' | 'local'>('local');
-
-  // ---------------- Launch Idea State ----------------
-  const [ideaTitle, setIdeaTitle] = useState('');
-  const [ideaHook, setIdeaHook] = useState('');
-  const [ideaChannel, setIdeaChannel] = useState<Exclude<ChannelId, 'all'>>('frontier');
-  const [ideaImpossible, setIdeaImpossible] = useState('');
-  const [ideaUnlock, setIdeaUnlock] = useState('');
-  const [ideaFirstStep, setIdeaFirstStep] = useState('');
 
   useEffect(() => {
     setTwinInput(twinName);
@@ -188,36 +182,103 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     const timer = window.setTimeout(async () => {
       setDirLoading(true);
       const q = dirQuery.trim().toLowerCase();
-      // Priority ordering: 1) Legends (Einstein, Turing, Curie, Feynman, Lovelace, da Vinci) -> 2) Contemporary Titans (Elon Musk, Donald Trump, Jensen Huang, Sam Altman) -> 3) 2,180 Verified Real Founders
-      const matchedMinds = ALL_FEATURED_MINDS.filter((m) => {
+      const matchesQuery = (p: PlatformPerson) => {
         if (!q) return true;
-        return `${m.name} ${m.short} ${m.org} ${m.title} ${m.domain} ${m.bio}`.toLowerCase().includes(q);
-      }).map(legendToPlatformPerson);
+        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${p.githubRepo || ''}`
+          .toLowerCase()
+          .includes(q);
+      };
 
-      const res = await listPeople(dirQuery, 32);
+      const legendList = LEGENDS.map(legendToPlatformPerson).filter(matchesQuery);
+      const titanList = CONTEMPORARY_TITANS.map(legendToPlatformPerson).filter(matchesQuery);
+      const localGithubAgents = GITHUB_OPEN_AGENTS.map(legendToPlatformPerson).filter(matchesQuery);
+
+      const [ghRes, peopleRes] = await Promise.all([
+        dirCategory === 'all' || dirCategory === 'github'
+          ? fetchGitHubAgents(dirQuery)
+          : Promise.resolve({ ok: false, agents: [] as PlatformPerson[] }),
+        dirCategory === 'all' || dirCategory === 'founders'
+          ? listPeople(dirQuery, 32)
+          : Promise.resolve({ ok: false, people: [] as PlatformPerson[], total: 0 }),
+      ]);
+
       if (!alive) return;
-      if (res.ok && res.people.length > 0) {
-        const seen = new Set(matchedMinds.map((m) => m.key));
-        const rest = res.people.filter((p) => !seen.has(p.key));
-        setDirPeople([...matchedMinds, ...rest]);
-        const baseTotal = q ? res.total || rest.length : Math.max(res.total || 0, corpusCount);
-        setDirTotal(baseTotal + matchedMinds.length);
-        setDirSource('backend');
-      } else {
-        const local = searchLocalFounders(dirQuery);
-        const seen = new Set(matchedMinds.map((m) => m.key));
-        setDirPeople([...matchedMinds, ...local.filter((p) => !seen.has(p.key))]);
-        const baseTotal = q ? local.length : Math.max(res.total || 0, corpusCount);
-        setDirTotal(baseTotal + matchedMinds.length);
-        setDirSource(res.ok ? 'backend' : 'local');
+
+      // Merge remote GitHub agents with local catalog (preserving local avatars & descending star order)
+      const mergedGithub = [...localGithubAgents];
+      if (ghRes.ok && ghRes.agents.length > 0) {
+        const localByRepo = new Map(
+          mergedGithub.map((a, idx) => [(a.githubRepo || a.key).toLowerCase(), idx]),
+        );
+        for (const remote of ghRes.agents) {
+          const repoKey = (remote.githubRepo || remote.key).toLowerCase();
+          const hitIdx = localByRepo.get(repoKey);
+          if (hitIdx !== undefined) {
+            mergedGithub[hitIdx] = {
+              ...mergedGithub[hitIdx],
+              starsLabel: remote.starsLabel || mergedGithub[hitIdx].starsLabel,
+              githubUrl: remote.githubUrl || mergedGithub[hitIdx].githubUrl,
+              fromBackend: true,
+            };
+          } else if (matchesQuery(remote)) {
+            mergedGithub.push(remote);
+          }
+        }
       }
+
+      const founderResults =
+        peopleRes.ok && peopleRes.people.length > 0
+          ? peopleRes.people
+          : dirCategory === 'all' || dirCategory === 'founders'
+            ? searchLocalFounders(dirQuery)
+            : [];
+      const founderBaseTotal = q
+        ? peopleRes.ok
+          ? peopleRes.total || founderResults.length
+          : founderResults.length
+        : Math.max(peopleRes.total || 0, corpusCount);
+
+      let combined: PlatformPerson[] = [];
+      let totalCount = 0;
+
+      if (dirCategory === 'legends') {
+        combined = [...legendList, ...titanList];
+        totalCount = combined.length;
+      } else if (dirCategory === 'github') {
+        combined = mergedGithub;
+        totalCount = combined.length;
+      } else if (dirCategory === 'founders') {
+        combined = founderResults;
+        totalCount = founderBaseTotal;
+      } else {
+        // Default `All` strict order: Legends (6) -> Contemporary Titans & Celebrity Agents (10) -> GitHub Top Open-Source Agents (14) -> 2,180 Verified Founders
+        const seen = new Set<string>();
+        const pushUnique = (items: PlatformPerson[]) => {
+          for (const item of items) {
+            if (!seen.has(item.key)) {
+              seen.add(item.key);
+              combined.push(item);
+            }
+          }
+        };
+        pushUnique(legendList);
+        pushUnique(titanList);
+        pushUnique(mergedGithub);
+        pushUnique(founderResults);
+        totalCount =
+          founderBaseTotal + legendList.length + titanList.length + mergedGithub.length;
+      }
+
+      setDirPeople(combined);
+      setDirTotal(totalCount);
+      setDirSource(peopleRes.ok || ghRes.ok ? 'backend' : 'local');
       setDirLoading(false);
-    }, 160);
+    }, 150);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [activeModal, dirQuery, corpusCount]);
+  }, [activeModal, dirCategory, dirQuery, corpusCount]);
 
   useEffect(() => {
     if (!activeModal) return;
@@ -282,48 +343,6 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     a.click();
     URL.revokeObjectURL(url);
     onToast('Exported signed E2EE event bundle');
-  };
-
-  const handleLaunchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = ideaTitle.trim();
-    if (!title) return;
-    const hook =
-      ideaHook.trim() ||
-      'Broadcast live to the studio river—match verified domain builders and open an encrypted voice roundtable.';
-    const newIdea: IdeaItem = {
-      id: `custom-${Date.now()}`,
-      channel: ideaChannel,
-      title,
-      hook,
-      source: 'Studio Broadcast · User Launched',
-      requiredScopes: [],
-      impossibleBefore:
-        ideaImpossible.trim() ||
-        'Fragmented domain silos and prohibitive capital requirements prevented small independent teams from attempting this.',
-      aiUnlock:
-        ideaUnlock.trim() ||
-        'Frontier AI synthesis compresses research cycles and pairs specialized builders instantly around a concrete first prototype.',
-      firstStep:
-        ideaFirstStep.trim() ||
-        'Match two complementary builders from the verified index today and seal the execution plan in an encrypted voice roundtable.',
-      broadcastLine: `${title} — ${hook}`,
-      query: `${title} ${hook} founder researcher engineer ai`,
-      pairKeys: [
-        'dir:angstrom-ai.com:jose-miguel-hernandez-lobato',
-        'dir:rasyn.ai:ansh-tiwari',
-      ],
-      relLeft: 'Domain Specialist',
-      relRight: 'Systems Architect',
-      isUserCreated: true,
-    };
-    onLaunchIdea(newIdea);
-    setIdeaTitle('');
-    setIdeaHook('');
-    setIdeaImpossible('');
-    setIdeaUnlock('');
-    setIdeaFirstStep('');
-    onClose();
   };
 
   return (
@@ -952,15 +971,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
           </>
         )}
 
-        {/* ======================== 4. FOUNDER DIRECTORY MODAL ======================== */}
+        {/* ======================== 4. DIRECTORY MODAL (Legends, GitHub Agents & Founders) ======================== */}
         {activeModal === 'directory' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconSearch size={15} />
-                <h2>Founder Directory</h2>
+                <h2>Directory</h2>
                 <span className="tv-mono-pill">
-                  {dirTotal.toLocaleString()} Builders · {apiConnected && dirSource === 'backend' ? 'Live API' : 'Local Index'}
+                  {dirTotal.toLocaleString()} Profiles · {apiConnected && dirSource === 'backend' ? 'Live API' : 'Local Index'}
                 </span>
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
@@ -970,12 +989,32 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
             <div className="tv-modal-body">
               <div className="tv-stack">
+                <div className="tv-dir-filters" role="tablist" aria-label="Directory Category">
+                  {([
+                    ['all', 'All'],
+                    ['legends', 'Legends & Icons'],
+                    ['github', 'GitHub Agents'],
+                    ['founders', 'Founders'],
+                  ] as const).map(([catId, label]) => (
+                    <button
+                      key={catId}
+                      type="button"
+                      role="tab"
+                      aria-selected={dirCategory === catId}
+                      className={`tv-dir-filter-btn ${dirCategory === catId ? 'is-active' : ''}`}
+                      onClick={() => setDirCategory(catId)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="tv-search-wrap">
                   <IconSearch size={14} />
                   <input
                     type="text"
                     className="tv-search-input"
-                    placeholder="Search Legends, Elon Musk, Donald Trump, or 2,180 verified founders..."
+                    placeholder="Search Legends, OpenClaw, Karpathy, Jobs, or 2,180 verified founders..."
                     value={dirQuery}
                     onChange={(e) => setDirQuery(e.target.value)}
                     autoFocus
@@ -985,7 +1024,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                 <div className="tv-dir-list">
                   {dirPeople.length === 0 ? (
-                    <div className="tv-empty-box">No founders matched &ldquo;{dirQuery}&rdquo;.</div>
+                    <div className="tv-empty-box">No profiles matched &ldquo;{dirQuery}&rdquo;.</div>
                   ) : (
                     dirPeople.map((person) => (
                       <div key={person.key} className="tv-dir-row">
@@ -1005,6 +1044,20 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           <div className="tv-dir-name">
                             <strong>{person.name}</strong>
                             <span>{person.org}</span>
+                            {person.githubRepo && person.githubUrl && (
+                              <a
+                                href={person.githubUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="tv-gh-badge"
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Open github.com/${person.githubRepo}`}
+                              >
+                                {person.starsLabel
+                                  ? `${person.starsLabel} · ${person.githubRepo}`
+                                  : person.githubRepo}
+                              </a>
+                            )}
                           </div>
                           <div className="tv-dir-role">{person.role}</div>
                           <div className="tv-dir-bio">{person.bio}</div>
@@ -1025,114 +1078,6 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   )}
                 </div>
               </div>
-            </div>
-          </>
-        )}
-
-        {/* ======================== 5. LAUNCH IDEA MODAL ======================== */}
-        {activeModal === 'launch' && (
-          <>
-            <div className="tv-modal-header">
-              <div className="tv-modal-title-row">
-                <IconSpark size={15} />
-                <h2>Launch Breakthrough Idea</h2>
-              </div>
-              <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
-                <IconX size={15} />
-              </button>
-            </div>
-
-            <div className="tv-modal-body">
-              <form className="tv-stack" onSubmit={handleLaunchSubmit}>
-                <label className="tv-field">
-                  <span>Idea Headline</span>
-                  <input
-                    type="text"
-                    className="tv-input"
-                    required
-                    maxLength={80}
-                    placeholder="e.g. Build an Open Acoustic Telescope for Deep-Sea Vents"
-                    value={ideaTitle}
-                    onChange={(e) => setIdeaTitle(e.target.value)}
-                    autoFocus
-                  />
-                </label>
-
-                <label className="tv-field">
-                  <span>One-Line Hook</span>
-                  <input
-                    type="text"
-                    className="tv-input"
-                    maxLength={160}
-                    placeholder="Why this suddenly became achievable today..."
-                    value={ideaHook}
-                    onChange={(e) => setIdeaHook(e.target.value)}
-                  />
-                </label>
-
-                <div className="tv-field">
-                  <span>Channel</span>
-                  <div className="tv-seg">
-                    {([
-                      ['frontier', 'Frontiers'],
-                      ['humanity', 'Humanity'],
-                      ['creation', 'Creation'],
-                    ] as const).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`tv-seg-btn ${ideaChannel === id ? 'is-active' : ''}`}
-                        onClick={() => setIdeaChannel(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="tv-field">
-                  <span>01 · Why It Was Impossible (optional)</span>
-                  <textarea
-                    className="tv-textarea"
-                    rows={2}
-                    placeholder="What structural bottleneck kept small teams out?"
-                    value={ideaImpossible}
-                    onChange={(e) => setIdeaImpossible(e.target.value)}
-                  />
-                </label>
-
-                <label className="tv-field">
-                  <span>02 · The AI Unlock (optional)</span>
-                  <textarea
-                    className="tv-textarea"
-                    rows={2}
-                    placeholder="What new model or open dataset flips the equation?"
-                    value={ideaUnlock}
-                    onChange={(e) => setIdeaUnlock(e.target.value)}
-                  />
-                </label>
-
-                <label className="tv-field">
-                  <span>03 · First Step Today (optional)</span>
-                  <input
-                    type="text"
-                    className="tv-input"
-                    placeholder="Concrete first milestone with 2 matched builders"
-                    value={ideaFirstStep}
-                    onChange={(e) => setIdeaFirstStep(e.target.value)}
-                  />
-                </label>
-
-                <div className="tv-row-end">
-                  <button type="button" className="tv-btn-ghost" onClick={onClose}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="tv-btn-primary">
-                    <IconPlus size={14} />
-                    <span>Broadcast to River</span>
-                  </button>
-                </div>
-              </form>
             </div>
           </>
         )}

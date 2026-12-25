@@ -27,6 +27,10 @@ export interface PlatformPerson {
   totalChecks: number;
   reasons: string[];
   tags?: string[];
+  githubRepo?: string;
+  githubUrl?: string;
+  starsLabel?: string;
+  agentTier?: 'legend' | 'titan' | 'github_agent';
   fromBackend: boolean;
 }
 
@@ -211,10 +215,14 @@ function normalizePortrait(raw: unknown): string {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')) {
     return trimmed;
   }
-  if (trimmed.startsWith('/portraits/')) {
+  if (
+    trimmed.startsWith('/portraits/') ||
+    trimmed.startsWith('/legend-portraits/') ||
+    trimmed.startsWith('/agent-avatars/')
+  ) {
     return `${ASSET_BASE}${trimmed.slice(1)}`;
   }
-  const m = trimmed.match(/(?:^|\/)(portraits\/[^/?#]+)$/);
+  const m = trimmed.match(/(?:^|\/)((?:portraits|legend-portraits|agent-avatars)\/[^/?#]+)$/);
   if (m) return `${ASSET_BASE}${m[1]}`;
   return trimmed;
 }
@@ -243,6 +251,37 @@ function normalizePerson(raw: Record<string, unknown>, idx: number): PlatformPer
       ? raw.evidence.map((r) => String(r)).filter(Boolean)
       : [];
 
+  const githubRepo =
+    typeof raw.github_repo === 'string'
+      ? raw.github_repo
+      : typeof raw.githubRepo === 'string'
+        ? raw.githubRepo
+        : undefined;
+  const githubUrl =
+    typeof raw.github_url === 'string'
+      ? raw.github_url
+      : typeof raw.githubUrl === 'string'
+        ? raw.githubUrl
+        : githubRepo
+          ? `https://github.com/${githubRepo}`
+          : undefined;
+  const starsNum = typeof raw.stars === 'number' ? raw.stars : typeof raw.github_stars === 'number' ? raw.github_stars : undefined;
+  const starsLabel =
+    typeof raw.stars_label === 'string'
+      ? raw.stars_label
+      : typeof raw.starsLabel === 'string'
+        ? raw.starsLabel
+        : starsNum !== undefined
+          ? starsNum >= 1000
+            ? `★ ${(starsNum / 1000).toFixed(1)}k`
+            : `★ ${starsNum}`
+          : undefined;
+  const tierRaw = String(raw.agent_tier || raw.agentTier || raw.tier || '').toLowerCase();
+  const agentTier: PlatformPerson['agentTier'] =
+    tierRaw === 'legend' || tierRaw === 'titan' || tierRaw === 'github_agent'
+      ? tierRaw
+      : undefined;
+
   return {
     key,
     name,
@@ -256,6 +295,10 @@ function normalizePerson(raw: Record<string, unknown>, idx: number): PlatformPer
     totalChecks,
     reasons: rawReasons,
     tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t)) : undefined,
+    githubRepo,
+    githubUrl,
+    starsLabel,
+    agentTier,
     fromBackend: true,
   };
 }
@@ -406,6 +449,30 @@ export async function listPeople(
     return { ok: true, people, total: Number.isFinite(total) ? total : people.length };
   } catch {
     return { ok: false, people: [], total: 0 };
+  }
+}
+
+export async function fetchGitHubAgents(
+  q = '',
+): Promise<{ ok: boolean; agents: PlatformPerson[] }> {
+  try {
+    const suffix = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    const data = await fetchJson<unknown>(`/api/v1/agents/github${suffix}`, { method: 'GET' }, 3500);
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray((data as Record<string, unknown>)?.agents)
+        ? ((data as Record<string, unknown>).agents as unknown[])
+        : Array.isArray((data as Record<string, unknown>)?.items)
+          ? ((data as Record<string, unknown>).items as unknown[])
+          : Array.isArray((data as Record<string, unknown>)?.results)
+            ? ((data as Record<string, unknown>).results as unknown[])
+            : [];
+    const agents = list
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => normalizePerson(item, idx));
+    return { ok: true, agents };
+  } catch {
+    return { ok: false, agents: [] };
   }
 }
 
