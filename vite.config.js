@@ -4,6 +4,7 @@ import {defineConfig} from 'vite';
 // cross-origin base, so the twin has to look same-origin even while it runs on its own port.
 // Everything else under `/api` still belongs to the account/points backend.
 const TWIN = process.env.TWIN_ORIGIN || 'http://127.0.0.1:8781';
+const PLATFORM = process.env.PLATFORM_ORIGIN || 'http://127.0.0.1:8000';
 const API = process.env.API_ORIGIN || 'http://127.0.0.1:8780';
 
 // The gateway secret is injected by the proxy. The user's token is forwarded separately.
@@ -12,6 +13,11 @@ const TWIN_TOKEN = process.env.TWIN_TOKEN || '';
 export default defineConfig({
   server: {
     proxy: {
+      '/api/platform': {
+        target: PLATFORM,
+        changeOrigin: true,
+        rewrite: p => p.replace(/^\/api\/platform/, ''),
+      },
       '/api/twin': {
         target: TWIN,
         changeOrigin: true,

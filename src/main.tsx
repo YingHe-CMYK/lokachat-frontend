@@ -1,5 +1,6 @@
 import ExperienceIdentity from "./ExperienceIdentity";
 import TwinEntry from "./twin/TwinEntry";
+import TvClientApp from "./tv/TvClientApp";
 import { installTwinDiagnostics, TwinErrorBoundary } from "./twin/TwinDiagnostics";
 import Workspace from "./board/Board";
 import React, { useEffect, useState, useCallback } from "react";
@@ -442,7 +443,9 @@ function Bootstrap() {
     </PrivyProvider>
   );
 }
-const twinPage = ["/", "/twin", "/twin/profile", "/oauth/authorize"].includes(location.pathname) &&
+const hasJoinHash = typeof location !== "undefined" && location.hash.startsWith("#join=");
+const twinPage =
+  (["/twin", "/twin/profile", "/oauth/authorize"].includes(location.pathname) || hasJoinHash) &&
   !new URLSearchParams(location.search).has("identity");
 if (twinPage) installTwinDiagnostics();
 
@@ -455,7 +458,9 @@ createRoot(document.getElementById("root")!).render(
           ? <div className="h5-phone"><Workspace /></div>
           : twinPage
             ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
-            : <Bootstrap />
+            : location.pathname === "/account"
+              ? <Bootstrap />
+              : <TwinErrorBoundary><TvClientApp /></TwinErrorBoundary>
     }
   </LangRoot>,
 );
