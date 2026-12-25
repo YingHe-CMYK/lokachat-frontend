@@ -1471,7 +1471,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     >
                       <span className="tv-eyebrow">Twin Training</span>
                       <strong>{trainingEntries.length} Conclusions</strong>
-                      <span className="tv-overview-sub">Grounded in SQLite</span>
+                      <span className="tv-overview-sub">
+                        {apiConnected ? 'Grounded in SQLite' : 'Saved in On-Device Vault'}
+                      </span>
                     </button>
                   </div>
 
@@ -1701,7 +1703,11 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <div className="tv-commitment-list">
                     {!passport || passport.commitments.length === 0 ? (
                       <div className="tv-empty-box">
-                        0 commitments recorded in SQLite yet. Create a verifiable commitment above to begin building your cryptographic Trust Passport.
+                        0 commitments recorded in{' '}
+                        {passportStorageMode === 'standalone_local' || !apiConnected
+                          ? 'On-Device SHA-256 Vault'
+                          : 'SQLite'}{' '}
+                        yet. Create a verifiable commitment above to begin building your cryptographic Trust Passport.
                       </div>
                     ) : (
                       passport.commitments.map((c) => (
@@ -1767,14 +1773,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                 <div className="tv-stack">
                   <div className="tv-row-between">
                     <div className="tv-eyebrow">
-                      Read-Only Data Scopes ({enabledScopeCount} / 5 Active · SQLite Persisted)
+                      Read-Only Data Scopes ({enabledScopeCount} / 5 Active ·{' '}
+                      {apiConnected ? 'SQLite Persisted' : 'On-Device Vault'})
                     </div>
                     <span className="tv-caption">
                       {permsSaving
                         ? 'Saving…'
                         : permsUpdatedAt
-                          ? `Synced · ${new Date(permsUpdatedAt).toLocaleTimeString('en-US', { hour12: false })}`
-                          : 'Synced with /api/v1/twin/permissions'}
+                          ? `Saved · ${new Date(permsUpdatedAt).toLocaleTimeString('en-US', { hour12: false })}`
+                          : apiConnected
+                            ? 'Synced with /api/v1/twin/permissions'
+                            : 'Saved on device'}
                     </span>
                   </div>
 
@@ -1837,7 +1846,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <div className="tv-caption">
                       <IconBook size={13} />
                       <span>
-                        Conclusions captured from your live discussions are persisted in SQLite and injected into{' '}
+                        Conclusions captured from your live discussions are persisted in{' '}
+                        {apiConnected ? 'SQLite' : 'On-Device Vault'} and injected into{' '}
                         <strong>{twinName}</strong>&apos;s real LLM system prompt.
                       </span>
                     </div>
@@ -1850,7 +1860,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   {trainingEntries.length === 0 ? (
                     <div className="tv-empty-box">
                       No trained conclusions yet. Join any room, send real thoughts, and click{' '}
-                      <strong>End &amp; Save</strong> to persist conclusions into SQLite.
+                      <strong>End &amp; Save</strong> to persist conclusions into{' '}
+                      {apiConnected ? 'SQLite' : 'On-Device Vault'}.
                     </div>
                   ) : (
                     <div className="tv-training-list">

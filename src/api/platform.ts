@@ -26,14 +26,17 @@ import {
   resolveStandalonePortraitUrl,
   scoreStandalonePeople,
 } from './standalonePeople';
+import { buildMailtoUrl, buildStandaloneOutreach } from './standaloneOutreach';
 
 const DEFAULT_PLATFORM_BASE = '/api/platform';
 const JOURNEY_KEY = 'loka.web.journey.v1';
 export const BYOK_STORAGE_KEY = 'lokachat_byok_v2';
 export const SERVER_URL_STORAGE_KEY = 'lokachat_server_url_v1';
+export const TWIN_TRAINING_STORAGE_KEY = 'lokachat_twin_training_v1';
+const LEGACY_TWIN_TRAINING_KEY = 'loka.twin.training.v1';
 const STANDALONE_PASSPORT_KEY = 'lokachat_standalone_passport_v1';
 const STANDALONE_PERMS_KEY = 'lokachat_standalone_perms_v1';
-const STANDALONE_TRAINING_KEY = 'lokachat_twin_training_v1';
+const STANDALONE_TRAINING_KEY = TWIN_TRAINING_STORAGE_KEY;
 
 let lastBackendReachable: boolean | null = null;
 
@@ -138,6 +141,9 @@ export interface PlatformPerson {
   domain?: string;
   avatarUrl: string;
   bio: string;
+  companyDescription?: string;
+  linkedinUrl?: string;
+  twitterUrl?: string;
   matchPct: number;
   passedChecks: number;
   totalChecks: number;
@@ -264,6 +270,11 @@ export interface EmailInviteRecipient {
   org?: string;
   role?: string;
   email?: string;
+  domain?: string;
+  bio?: string;
+  company_description?: string;
+  twitter_url?: string;
+  linkedin_url?: string;
 }
 
 export interface EmailInviteRequest {
@@ -311,6 +322,8 @@ export interface EmailInviteRecord {
   linkedin_dm: string;
   linkedin_url: string;
   mailto_url: string;
+  evolutionRound?: number;
+  llmEvolved?: boolean;
 }
 
 export type DispatchedInviteItem = EmailInviteRecord;
@@ -569,6 +582,24 @@ function normalizePerson(raw: Record<string, unknown>, idx: number): PlatformPer
     domain: typeof raw.domain === 'string' ? raw.domain : undefined,
     avatarUrl,
     bio,
+    companyDescription:
+      typeof raw.company_description === 'string'
+        ? raw.company_description
+        : typeof raw.companyDescription === 'string'
+          ? raw.companyDescription
+          : undefined,
+    linkedinUrl:
+      typeof raw.linkedin_url === 'string'
+        ? raw.linkedin_url
+        : typeof raw.linkedinUrl === 'string'
+          ? raw.linkedinUrl
+          : undefined,
+    twitterUrl:
+      typeof raw.twitter_url === 'string'
+        ? raw.twitter_url
+        : typeof raw.twitterUrl === 'string'
+          ? raw.twitterUrl
+          : undefined,
     matchPct,
     passedChecks: Math.min(totalChecks, Math.max(1, Math.round(rawChecks))),
     totalChecks,
@@ -2366,12 +2397,22 @@ function normalizeInviteChannel(raw: unknown): InviteChannelReach | null {
 }
 
 export async function sendEmailInvites(req: EmailInviteRequest): Promise<EmailInviteResponse> {
+  // Fast standalone path: build real Reach Intelligence + mailto + LLM-evolved outreach immediately
+  if (lastBackendReachable === false) {
+    return buildStandaloneOutreach(req);
+  }
+
   const enrichedRecipients = req.recipients.map((r, idx) => ({
     key: r.key || `recipient_${idx}_${r.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
     name: r.name,
     org: r.org || '',
     role: r.role || '',
     email: synthesizeFounderEmail(r),
+    domain: r.domain || '',
+    bio: r.bio || '',
+    company_description: r.company_description || '',
+    twitter_url: r.twitter_url || '',
+    linkedin_url: r.linkedin_url || '',
   }));
 
   try {
@@ -2411,28 +2452,39 @@ export async function sendEmailInvites(req: EmailInviteRequest): Promise<EmailIn
       );
       const isActuallySent =
         deliveryStatus === 'sent_via_resend' || deliveryStatus === 'sent_via_smtp';
+      const resolvedEmail = String(obj.recipient_email || obj.email || fallbackRecipient?.email || '');
+      const resolvedSubject = String(obj.subject || subject);
+      const resolvedBody = typeof obj.body_preview === 'string' ? obj.body_preview : '';
       return {
         invite_id: String(obj.invite_id || obj.id || `inv_${idx}`),
         accept_token: typeof obj.accept_token === 'string' ? obj.accept_token : undefined,
         recipient_key: String(obj.recipient_key || fallbackRecipient?.key || ''),
         name: String(obj.recipient_name || obj.name || fallbackRecipient?.name || 'Builder'),
         org: String(obj.recipient_org || obj.org || fallbackRecipient?.org || ''),
-        email: String(obj.recipient_email || obj.email || fallbackRecipient?.email || ''),
+        email: resolvedEmail,
         status: isActuallySent ? 'sent' : 'queued',
         delivery_status: deliveryStatus,
         delivery_mode: typeof obj.delivery_mode === 'string' ? obj.delivery_mode : undefined,
-        subject: String(obj.subject || subject),
-        body_preview: typeof obj.body_preview === 'string' ? obj.body_preview : '',
+        subject: resolvedSubject,
+        body_preview: resolvedBody,
         inviteUrl: String(obj.join_url || obj.invite_url || inviteUrl),
         sentAt: String(obj.sent_at || new Date().toISOString()),
         best_channel,
         dual_send_email_fallback: Boolean(obj.dual_send_email_fallback),
         channels: parsedChannels,
         x_dm: typeof obj.x_dm === 'string' ? obj.x_dm : '',
-        x_url: typeof obj.x_url === 'string' ? obj.x_url : '',
+        x_url: typeof obj.x_url === 'string' && obj.x_url ? obj.x_url : fallbackRecipient?.twitter_url || '',
         linkedin_dm: typeof obj.linkedin_dm === 'string' ? obj.linkedin_dm : '',
-        linkedin_url: typeof obj.linkedin_url === 'string' ? obj.linkedin_url : '',
-        mailto_url: typeof obj.mailto_url === 'string' ? obj.mailto_url : '',
+        linkedin_url:
+          typeof obj.linkedin_url === 'string' && obj.linkedin_url
+            ? obj.linkedin_url
+            : fallbackRecipient?.linkedin_url || '',
+        mailto_url:
+          typeof obj.mailto_url === 'string' && obj.mailto_url
+            ? obj.mailto_url
+            : buildMailtoUrl(resolvedEmail, resolvedSubject, resolvedBody),
+        evolutionRound: 1,
+        llmEvolved: false,
       };
     });
 
@@ -2444,16 +2496,9 @@ export async function sendEmailInvites(req: EmailInviteRequest): Promise<EmailIn
       dispatched,
       fromBackend: true,
     };
-  } catch (err) {
-    return {
-      ok: false,
-      delivery_status: 'backend_unreachable',
-      subject: req.topic,
-      inviteUrl: req.invite_url,
-      dispatched: [],
-      fromBackend: false,
-      error: err instanceof Error ? err.message : 'Backend unreachable',
-    };
+  } catch {
+    lastBackendReachable = false;
+    return buildStandaloneOutreach(req);
   }
 }
 
@@ -2527,9 +2572,29 @@ function readStandaloneTraining(): TwinTrainingEntry[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(STANDALONE_TRAINING_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TwinTrainingEntry[]) : [];
+    const current: TwinTrainingEntry[] = raw && Array.isArray(JSON.parse(raw)) ? JSON.parse(raw) : [];
+    // One-time migration from legacy loka.twin.training.v1 key
+    const legacyRaw = window.localStorage.getItem(LEGACY_TWIN_TRAINING_KEY);
+    if (legacyRaw) {
+      try {
+        const legacy = JSON.parse(legacyRaw);
+        if (Array.isArray(legacy) && legacy.length > 0) {
+          const seen = new Set(current.map((e) => `${e.source}:${e.conclusion.trim().toLowerCase()}`));
+          for (const item of legacy as TwinTrainingEntry[]) {
+            const sig = `${item.source}:${(item.conclusion || '').trim().toLowerCase()}`;
+            if (item.conclusion && !seen.has(sig)) {
+              seen.add(sig);
+              current.push(item);
+            }
+          }
+          window.localStorage.setItem(STANDALONE_TRAINING_KEY, JSON.stringify(current.slice(0, 120)));
+        }
+      } catch {
+        // ignore malformed legacy
+      }
+      window.localStorage.removeItem(LEGACY_TWIN_TRAINING_KEY);
+    }
+    return current;
   } catch {
     return [];
   }

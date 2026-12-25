@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { DIRECT_PROVIDER_PRESETS } from '../api/directLlm';
 import {
   checkHealth,
+  readByokConfig,
+  readServerUrl,
   sendAuthCode,
   updateAuthTwin,
   verifyAuthCode,
+  writeByokConfig,
 } from '../api/platform';
 import { nostrClient } from '../nostr/nostrClient';
 import {
@@ -125,11 +129,22 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [devCode, setDevCode] = useState<string | null>(null);
   const [deliveryStatus, setDeliveryStatus] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const isStaticHostedStandalone =
+    typeof window !== 'undefined' &&
+    !readServerUrl() &&
+    /(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+
   const [error, setError] = useState('');
   const [backendUnreachable, setBackendUnreachable] = useState(false);
-  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(() =>
+    isStaticHostedStandalone ? false : null,
+  );
   const [standaloneHandle, setStandaloneHandle] = useState('');
   const [privyReady, setPrivyReady] = useState(false);
+  // Optional fast API key setup inside Step 2
+  const [quickApiOpen, setQuickApiOpen] = useState(false);
+  const [quickPresetId, setQuickPresetId] = useState<string>('openai');
+  const [quickApiKey, setQuickApiKey] = useState<string>(() => readByokConfig().apiKey);
 
   // Verified session data carried into Step 2
   const [verifiedAccount, setVerifiedAccount] = useState<{
@@ -172,29 +187,46 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   });
 
   useEffect(() => {
+    if (isStaticHostedStandalone) {
+      setBackendOnline(false);
+      return;
+    }
     let alive = true;
     void checkHealth().then((h) => {
-      if (alive) {
-        setBackendOnline(h.ok);
+      if (!alive) return;
+      setBackendOnline(h.ok);
+      if (h.ok) {
+        fetch('/api/config')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((cfg: { ready?: boolean } | null) => {
+            if (alive && cfg?.ready === true) {
+              setPrivyReady(true);
+            }
+          })
+          .catch(() => {});
       }
     });
-    fetch('/api/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg: { ready?: boolean } | null) => {
-        if (alive && cfg?.ready === true) {
-          setPrivyReady(true);
-        }
-      })
-      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, []);
+  }, [isStaticHostedStandalone]);
 
   const handleStartStandalone = async () => {
     setBusy(true);
     setError('');
     try {
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
       await nostrClient.ensureReady();
       const id = nostrClient.getIdentity();
       const rawHandle = (standaloneHandle || email).trim();
@@ -266,6 +298,18 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setError('');
     setBackendUnreachable(false);
     try {
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
       await nostrClient.ensureReady();
       const nostrPubkey = nostrClient.getIdentity().pubkeyHex;
       const res = await verifyAuthCode(email, cleanCode, nostrPubkey);
@@ -322,6 +366,18 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setError('');
     setBackendUnreachable(false);
     try {
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
       await nostrClient.ensureReady();
       const id = nostrClient.getIdentity();
       const nostrPubkey = id.pubkeyHex;
@@ -681,6 +737,54 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   {error}
                 </div>
               )}
+
+              {/* Optional Collapsible 15-Second API Key Setup */}
+              <div className="tv-onboard-quick-api">
+                <button
+                  type="button"
+                  className="tv-link-btn"
+                  onClick={() => setQuickApiOpen((o) => !o)}
+                >
+                  {quickApiOpen
+                    ? 'Hide Model API Key'
+                    : 'Plug in Model API Key (Optional — or set later in Models)'}
+                </button>
+                {quickApiOpen && (
+                  <div className="tv-stack" style={{ marginTop: 8 }}>
+                    <div className="tv-grid-2">
+                      <label className="tv-field">
+                        <span>Provider</span>
+                        <select
+                          className="tv-input"
+                          value={quickPresetId}
+                          onChange={(e) => setQuickPresetId(e.target.value)}
+                        >
+                          {DIRECT_PROVIDER_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.model})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="tv-field">
+                        <span>API Key (browser-only)</span>
+                        <input
+                          type="password"
+                          className="tv-input"
+                          placeholder={
+                            (
+                              DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) ||
+                              DIRECT_PROVIDER_PRESETS[0]
+                            ).placeholder
+                          }
+                          value={quickApiKey}
+                          onChange={(e) => setQuickApiKey(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
                 <IconSpark size={14} />

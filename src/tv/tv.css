@@ -4428,3 +4428,23 @@ a.tv-dispatch-ext-link:hover {
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     0 3px 10px -2px rgba(15, 23, 42, 0.3);
 }
+
+.tv-root .tv-status-btn {
+  cursor: pointer;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAFBFD 100%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  transition: border-color 140ms ease, transform 120ms ease;
+}
+.tv-root .tv-status-btn:hover {
+  border-color: rgba(15, 23, 42, 0.28);
+  transform: translateY(-0.5px);
+}
+
+.tv-onboard-quick-api {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #F8F9FB;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}

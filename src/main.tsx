@@ -441,6 +441,17 @@ function Bootstrap() {
     </PrivyProvider>
   );
 }
+const ASSET_BASE =
+  (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || "/";
+
+if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register(`${ASSET_BASE}sw.js`).catch(() => {
+      // ignore SW registration failure on unsupported/insecure origins
+    });
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   // /twin is the twin backend end to end and needs no account: the twin service authenticates
   // the gateway, not the person, so there is nothing for Privy to do here yet.

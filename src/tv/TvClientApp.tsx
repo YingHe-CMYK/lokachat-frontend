@@ -7,6 +7,7 @@ import {
 } from '../api/agentRuntime';
 import { hasConfiguredDirectLlm } from '../api/directLlm';
 import {
+  TWIN_TRAINING_STORAGE_KEY,
   acceptCall,
   acceptInvite,
   checkHealth,
@@ -22,6 +23,7 @@ import {
   inviteCall,
   postRoomMessage,
   readByokConfig,
+  readServerUrl,
   requestNeuralTts,
   saveTwinTraining,
   searchPeople,
@@ -39,6 +41,7 @@ import {
   type TwinTrainingEntry,
   type WorldModelSummary,
 } from '../api/platform';
+import { evolveOutreachCopyWithLlm } from '../api/standaloneOutreach';
 import { nostrClient } from '../nostr/nostrClient';
 import {
   ALL_LOCAL_FOUNDERS,
@@ -165,15 +168,34 @@ interface LlmErrorState {
 }
 
 const LOCAL_USER_ID = 'me';
-const TRAINING_STORAGE_KEY = 'loka.twin.training.v1';
+const LEGACY_TRAINING_KEY = 'loka.twin.training.v1';
 
 function readLocalTraining(): TwinTrainingEntry[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(TRAINING_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TwinTrainingEntry[]) : [];
+    const raw = window.localStorage.getItem(TWIN_TRAINING_STORAGE_KEY);
+    const current: TwinTrainingEntry[] = raw && Array.isArray(JSON.parse(raw)) ? JSON.parse(raw) : [];
+    const legacyRaw = window.localStorage.getItem(LEGACY_TRAINING_KEY);
+    if (legacyRaw) {
+      try {
+        const legacy = JSON.parse(legacyRaw);
+        if (Array.isArray(legacy) && legacy.length > 0) {
+          const seen = new Set(current.map((e) => `${e.source}:${e.conclusion.trim().toLowerCase()}`));
+          for (const item of legacy as TwinTrainingEntry[]) {
+            const sig = `${item.source}:${(item.conclusion || '').trim().toLowerCase()}`;
+            if (item.conclusion && !seen.has(sig)) {
+              seen.add(sig);
+              current.push(item);
+            }
+          }
+          window.localStorage.setItem(TWIN_TRAINING_STORAGE_KEY, JSON.stringify(current.slice(0, 120)));
+        }
+      } catch {
+        // ignore
+      }
+      window.localStorage.removeItem(LEGACY_TRAINING_KEY);
+    }
+    return current;
   } catch {
     return [];
   }
@@ -182,7 +204,7 @@ function readLocalTraining(): TwinTrainingEntry[] {
 function writeLocalTraining(entries: TwinTrainingEntry[]) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(TRAINING_STORAGE_KEY, JSON.stringify(entries.slice(0, 120)));
+    window.localStorage.setItem(TWIN_TRAINING_STORAGE_KEY, JSON.stringify(entries.slice(0, 120)));
   } catch {
     // ignore
   }
@@ -229,11 +251,14 @@ function isEmailActuallySent(deliveryStatus?: string): boolean {
 function formatOutreachCapsuleText(state: DispatchInviteState): string {
   const names = formatNameList(state.names);
   const sent = isEmailActuallySent(state.deliveryStatus);
+  const standaloneReady = state.deliveryStatus === 'ready_to_send_standalone';
   const first = state.dispatched[0];
   if (!first || first.channels.length === 0) {
     return sent
       ? `Outreach · ${names} (Email sent)`
-      : `Outreach · ${names} (Queued · No email key configured)`;
+      : standaloneReady
+        ? `Outreach Ready · ${names} (Open Mail App)`
+        : `Outreach · ${names} (Ready to send)`;
   }
   const best = first.channels.find((c) => c.channel === first.best_channel) || first.channels[0];
   if (sent) {
@@ -241,7 +266,10 @@ function formatOutreachCapsuleText(state: DispatchInviteState): string {
       ? `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% · Email sent)`
       : `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% + Email sent)`;
   }
-  return `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% · Queued, no email key)`;
+  if (standaloneReady) {
+    return `Outreach Ready · ${names} (${best.label} ${best.reach_rate_pct}% · Open Mail / Evolve)`;
+  }
+  return `Outreach · ${names} (${best.label} ${best.reach_rate_pct}% · Open Mail / Copy)`;
 }
 
 function buildFallbackMatches(idea: IdeaItem, offset: number): PlatformPerson[] {
@@ -382,6 +410,7 @@ export const TvClientApp: React.FC = () => {
   const [dispatchPopoverOpen, setDispatchPopoverOpen] = useState(false);
   const [dispatchCopyTabByIdx, setDispatchCopyTabByIdx] = useState<Record<number, InviteChannelKey>>({});
   const [confirmingInviteId, setConfirmingInviteId] = useState<string | null>(null);
+  const [evolvingInviteId, setEvolvingInviteId] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -698,8 +727,16 @@ export const TvClientApp: React.FC = () => {
     };
   }, [journeyProfile, twinName]);
 
-  // Poll loka-platform /health
+  // Poll loka-platform /health (skip 404 spam on static hosted standalone origins unless user sets custom server URL)
   useEffect(() => {
+    const isStaticHost =
+      typeof window !== 'undefined' &&
+      !readServerUrl() &&
+      /(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+    if (isStaticHost) {
+      setApiConnected(false);
+      return;
+    }
     let alive = true;
     const poll = async () => {
       const h = await checkHealth();
@@ -717,9 +754,12 @@ export const TvClientApp: React.FC = () => {
     };
   }, []);
 
-  // Subscribe to real SSE incoming calls + WebRTC signals
+  // Subscribe to real SSE incoming calls + WebRTC signals ONLY when backend is confirmed connected (zero 404 retry spam on GitHub Pages!)
   useEffect(() => {
-    if (!journeyProfile) return;
+    if (!journeyProfile || !apiConnected) {
+      setSseConnected(false);
+      return;
+    }
     let alive = true;
     void fetchPendingCalls(LOCAL_USER_ID).then((res) => {
       if (!alive) return;
@@ -755,7 +795,7 @@ export const TvClientApp: React.FC = () => {
       alive = false;
       unsub();
     };
-  }, [journeyProfile, presentIncomingCall, showToast]);
+  }, [apiConnected, journeyProfile, presentIncomingCall, showToast]);
 
   const visibleIdeas = ideas;
   const airingIdea = visibleIdeas[airingIdx % Math.max(1, visibleIdeas.length)] || ideas[0];
@@ -1023,7 +1063,7 @@ export const TvClientApp: React.FC = () => {
       }
 
       const shortNames = realGuests.map((p) => firstNameOf(p.name));
-      const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(roomId)}&idea=${encodeURIComponent(idea.id)}`;
+      const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&idea=${encodeURIComponent(idea.id)}`;
 
       setDispatchPopoverOpen(false);
       setDispatchState({
@@ -1049,21 +1089,17 @@ export const TvClientApp: React.FC = () => {
           name: p.name,
           org: p.org,
           role: p.role,
+          domain: p.domain,
+          bio: p.bio,
+          company_description: p.companyDescription,
+          twitter_url: p.twitterUrl,
+          linkedin_url: p.linkedinUrl,
         })),
       });
 
       if (callSessionEpochRef.current !== epoch) return;
 
-      if (!res.ok) {
-        setDispatchState({
-          status: 'idle',
-          deliveryStatus: res.delivery_status,
-          names: [],
-          subject: '',
-          inviteUrl: '',
-          dispatched: [],
-          fromBackend: false,
-        });
+      if (!res.ok || res.dispatched.length === 0) {
         return;
       }
 
@@ -1956,11 +1992,60 @@ export const TvClientApp: React.FC = () => {
       }
       showToast(`Ringing via loka-platform SSE · ${founder.name}`);
     } else {
-      showToast('Backend unreachable (:8000) — cannot trigger live SSE call');
+      // Standalone local incoming call modal (works cleanly without :8000 backend!)
+      presentIncomingCall(
+        {
+          callId: `local_call_${Date.now().toString(36)}`,
+          callerKey: founder.key,
+          callerName: founder.name,
+          callerRole: founder.role,
+          callerOrg: founder.org,
+          callerAvatar: founder.avatarUrl,
+          calleeUserId: LOCAL_USER_ID,
+          ideaId: idea.id,
+          ideaTitle: idea.title,
+          roomId,
+          status: 'ringing',
+          createdAt: Date.now(),
+          e2ee: true,
+          fromBackend: false,
+        },
+        false,
+      );
+      showToast(`Incoming call · ${founder.name}`);
     }
   };
 
-  // Dev Test: Trigger Real Invite Accept -> POST /api/v1/invites/{invite_id}/accept -> SSE Ring!
+  // Evolve Outreach Copy with User's Real Connected LLM (v2, v3...)
+  const handleEvolveOutreachCopy = async (item: EmailInviteRecord, idx: number) => {
+    setEvolvingInviteId(item.invite_id);
+    try {
+      const peerObj =
+        callParticipants.find((p) => p.key === item.recipient_key || p.name === item.name) ||
+        matchedBuilders.find((p) => p.key === item.recipient_key || p.name === item.name);
+      const res = await evolveOutreachCopyWithLlm(item, {
+        topic: selectedIdea?.title || 'Live Roundtable',
+        senderName: journeyProfile?.username || journeyProfile?.email?.split('@')[0] || 'Founder',
+        twinName,
+        bio: peerObj?.bio,
+        companyDescription: peerObj?.companyDescription,
+        role: peerObj?.role,
+      });
+      if (res.ok) {
+        setDispatchState((prev) => ({
+          ...prev,
+          dispatched: prev.dispatched.map((d, i) => (i === idx ? res.record : d)),
+        }));
+        showToast(`AI evolved copy to v${res.record.evolutionRound || 2} for ${item.name}`);
+      } else {
+        showToast(res.error || 'Connect an API key in Models & API to AI-evolve copy');
+      }
+    } finally {
+      setEvolvingInviteId(null);
+    }
+  };
+
+  // Dev Test: Trigger Invite Accept -> Ring! (Works via backend SSE OR cleanly in standalone mode)
   const handleSimulateInviteAccepted = async (item: EmailInviteRecord) => {
     setConfirmingInviteId(item.invite_id);
     try {
@@ -1977,7 +2062,29 @@ export const TvClientApp: React.FC = () => {
         }
         showToast(`Dev Test: ${item.name} accepted invite — ringing via SSE`);
       } else {
-        showToast('Backend unreachable — could not trigger invite accept');
+        const peerObj =
+          callParticipants.find((p) => p.key === item.recipient_key || p.name === item.name) ||
+          matchedBuilders.find((p) => p.key === item.recipient_key || p.name === item.name);
+        presentIncomingCall(
+          {
+            callId: `local_acc_${Date.now().toString(36)}`,
+            callerKey: item.recipient_key,
+            callerName: item.name,
+            callerRole: peerObj?.role || `Founder · ${item.org}`,
+            callerOrg: item.org,
+            callerAvatar: peerObj?.avatarUrl || '',
+            calleeUserId: LOCAL_USER_ID,
+            ideaId: selectedIdea?.id,
+            ideaTitle: selectedIdea?.title || 'Live E2EE Roundtable',
+            roomId: activeRoomId,
+            status: 'ringing',
+            createdAt: Date.now(),
+            e2ee: true,
+            fromBackend: false,
+          },
+          false,
+        );
+        showToast(`${item.name} accepted — ringing now`);
       }
     } finally {
       setConfirmingInviteId(null);
@@ -2109,7 +2216,12 @@ export const TvClientApp: React.FC = () => {
         onComplete={(profile) => {
           setJourneyProfile(profile);
           setTwinName(profile.name);
-          showToast(`${profile.name} persisted to SQLite — welcome to LokaChat`);
+          setByokConfig(readByokConfig());
+          showToast(
+            profile.identityMode === 'standalone'
+              ? `${profile.name} ready in On-Device Vault — welcome to LokaChat`
+              : `${profile.name} persisted to SQLite — welcome to LokaChat`,
+          );
         }}
       />
     );
@@ -2182,7 +2294,7 @@ export const TvClientApp: React.FC = () => {
               <div className="tv-dispatch-subject">
                 {anySent
                   ? 'Live email dispatched. You will receive an incoming call notification as soon as they accept.'
-                  : 'Queued · No email key configured (set RESEND_API_KEY or SMTP_HOST in backend .env, or click Copy to send manually).'}
+                  : 'Ready to send directly via your Mail app, X, or LinkedIn — or click AI Evolve Copy to sharpen the pitch with your connected LLM.'}
               </div>
             </div>
 
@@ -2198,29 +2310,38 @@ export const TvClientApp: React.FC = () => {
                       ? item.linkedin_dm
                       : `Subject: ${item.subject}\n\n${item.body_preview}`;
                 const isConfirming = confirmingInviteId === item.invite_id;
+                const isEvolving = evolvingInviteId === item.invite_id;
                 const itemSent = isEmailActuallySent(item.delivery_status);
+                const roundBadge = item.evolutionRound && item.evolutionRound > 1 ? `v${item.evolutionRound}` : null;
                 return (
-                  <div key={`${item.email}-${idx}`} className="tv-dispatch-card">
+                  <div key={`${item.email || item.name}-${idx}`} className="tv-dispatch-card">
                     <div className="tv-dispatch-row-head">
                       <div>
                         <div className="tv-dispatch-name">
                           <strong>{item.name}</strong>
                           {item.org && <span>{item.org}</span>}
                           <span className={itemSent ? 'tv-verified-pill' : 'tv-queued-pill'}>
-                            {itemSent ? 'Email sent' : 'Queued · No email key'}
+                            {itemSent ? 'Email sent' : 'Ready to send'}
                           </span>
+                          {roundBadge && (
+                            <span className="tv-mono-pill">
+                              {item.llmEvolved ? `AI ${roundBadge}` : roundBadge}
+                            </span>
+                          )}
                         </div>
-                        <div className="tv-dispatch-email">{item.email}</div>
+                        <div className="tv-dispatch-email">
+                          {item.email || 'Direct mailto draft (fill recipient in Mail app)'}
+                        </div>
                       </div>
                       <button
                         type="button"
                         className="tv-btn-ghost tv-btn-xs"
                         disabled={isConfirming}
                         onClick={() => void handleSimulateInviteAccepted(item)}
-                        title="Dev test: call POST /api/v1/invites/{id}/accept to trigger live SSE ring"
+                        title="Test incoming call notification when recipient accepts"
                       >
                         <IconPhone size={11} />
-                        <span>{isConfirming ? 'Ringing…' : 'Dev Test: Trigger Accept & Ring'}</span>
+                        <span>{isConfirming ? 'Ringing…' : 'Simulate Ring'}</span>
                       </button>
                     </div>
 
@@ -2292,6 +2413,26 @@ export const TvClientApp: React.FC = () => {
                         </div>
 
                         <div className="tv-copy-actions">
+                          {item.mailto_url && (
+                            <a
+                              className="tv-btn-primary tv-btn-xs"
+                              href={item.mailto_url}
+                              title="Open macOS Mail / Gmail / Outlook with pre-filled subject, body & room link"
+                            >
+                              <IconMail size={11} />
+                              <span>Open Mail App</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="tv-btn-ghost tv-btn-xs"
+                            disabled={isEvolving}
+                            onClick={() => void handleEvolveOutreachCopy(item, idx)}
+                            title="Use your connected LLM to evolve higher-conversion outreach copy"
+                          >
+                            <IconZap size={11} />
+                            <span>{isEvolving ? 'Evolving…' : 'AI Evolve Copy'}</span>
+                          </button>
                           <button
                             type="button"
                             className="tv-btn-ghost tv-btn-xs"
@@ -2303,7 +2444,7 @@ export const TvClientApp: React.FC = () => {
                             }}
                           >
                             <IconCopy size={11} />
-                            <span>Copy</span>
+                            <span>Copy Email</span>
                           </button>
                           {item.x_url && (
                             <a
@@ -2397,17 +2538,35 @@ export const TvClientApp: React.FC = () => {
               <span className="tv-brand-name">LokaChat</span>
             </button>
 
-            <span
-              className={`tv-status-dot-label ${apiConnected ? 'is-online' : 'is-offline'}`}
-              title={
-                apiConnected
-                  ? `API Connected · loka-platform SQLite WAL (${sseConnected ? 'SSE Live' : 'HTTP Ready'})`
-                  : 'Offline · Start loka-platform on :8000'
-              }
-            >
-              <span className={apiConnected ? 'tv-dot-live' : 'tv-dot-muted'} />
-              <span>{apiConnected ? 'Live' : 'Offline'}</span>
-            </span>
+            {apiConnected ? (
+              <span
+                className="tv-status-dot-label is-online"
+                title={`API Connected · loka-platform SQLite WAL (${sseConnected ? 'SSE Live' : 'HTTP Ready'})`}
+              >
+                <span className="tv-dot-live" />
+                <span>Live</span>
+              </span>
+            ) : hasConfiguredDirectLlm(byokConfig) ? (
+              <button
+                type="button"
+                className="tv-status-dot-label is-online tv-status-btn"
+                onClick={() => setActiveModal('models')}
+                title={`Standalone Direct API Ready (${byokConfig.provider}${byokConfig.model ? ` · ${byokConfig.model}` : ''})`}
+              >
+                <span className="tv-dot-live" />
+                <span>Direct API Ready</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="tv-status-dot-label tv-status-btn"
+                onClick={() => setActiveModal('models')}
+                title="Plug in your OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / HuggingFace / Ollama key to run live"
+              >
+                <IconZap size={11} />
+                <span>Add API Key</span>
+              </button>
+            )}
 
             <button
               type="button"

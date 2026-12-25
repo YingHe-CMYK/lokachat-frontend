@@ -1,9 +1,11 @@
 /**
- * nostrClient.ts — True WebCrypto AES-256-GCM + HKDF-SHA-256 + NIP-01 SHA-256 Event ID
- * + Real Bech32 npub1... + NIP-07 Detection + Pluggable Adapters + loka-platform Backend Sync
+ * nostrClient.ts — Real secp256k1 BIP-340 Schnorr Signing (@noble/curves)
+ * + True WebCrypto AES-256-GCM + NIP-01 SHA-256 Event ID + Real Bech32 npub1...
+ * + Public Relay kind:30078 WebSocket Publishing + NIP-07 + Pluggable Adapters
  * Exposes frozen SDK on window.TianshenNostrChat.
  */
 
+import { schnorr } from '@noble/curves/secp256k1.js';
 import { clearNostrEvents, publishNostrEvent } from '../api/platform';
 
 export interface NostrRelayConfig {
@@ -26,7 +28,7 @@ export interface NostrIdentitySnapshot {
   pubkeyHex: string;
   npub: string;
   shortNpub: string;
-  source: 'local-hkdf' | 'nip07' | 'custom-signer';
+  source: 'local-schnorr-bip340' | 'nip07' | 'custom-signer';
   nip07Available: boolean;
   nip07Connected: boolean;
   sigMode: string;
@@ -92,22 +94,20 @@ declare global {
 }
 
 const STORAGE_KEYS = {
-  SEED: 'lokachat_nostr_v1:seed',
+  SK_HEX: 'loka_nostr_sk_hex_v2',
   CONFIG: 'lokachat_nostr_v1:config',
   VAULT: 'lokachat_nostr_v1:vault',
 } as const;
 
 const DEFAULT_CIPHER_NAME = 'nip44-compat-aes256gcm';
 const CIPHERTEXT_VERSION = 0x02;
-const HKDF_SALT = 'lokachat-nostr-v1/identity-salt';
-const HKDF_PUBKEY_INFO = 'lokachat/identity/pubkey/v1';
-const HKDF_AES_INFO = 'lokachat/identity/aes-root/v1';
-const HKDF_SIGN_INFO = 'lokachat/identity/hmac-sign/v1';
+const HKDF_SALT = 'lokachat-nostr-v2/identity-salt';
+const HKDF_AES_INFO = 'lokachat/identity/aes-root/v2';
 
 const DEFAULT_RELAYS: NostrRelayConfig[] = [
   { url: 'wss://relay.damus.io', enabled: true, lastStatus: 'idle' },
   { url: 'wss://nos.lol', enabled: true, lastStatus: 'idle' },
-  { url: 'wss://relay.primal.net', enabled: false, lastStatus: 'idle' },
+  { url: 'wss://relay.primal.net', enabled: true, lastStatus: 'idle' },
 ];
 
 const enc = new TextEncoder();
@@ -293,7 +293,7 @@ class NostrClientEngine {
 
   private loadOrCreateSeed(): Uint8Array {
     try {
-      const existing = window.localStorage.getItem(STORAGE_KEYS.SEED);
+      const existing = window.localStorage.getItem(STORAGE_KEYS.SK_HEX);
       if (existing && /^[0-9a-fA-F]{64}$/.test(existing)) {
         return hexToBytes(existing);
       }
@@ -303,7 +303,7 @@ class NostrClientEngine {
     const fresh = new Uint8Array(32);
     crypto.getRandomValues(fresh);
     try {
-      window.localStorage.setItem(STORAGE_KEYS.SEED, bytesToHex(fresh));
+      window.localStorage.setItem(STORAGE_KEYS.SK_HEX, bytesToHex(fresh));
     } catch {
       // ignore
     }
@@ -313,8 +313,8 @@ class NostrClientEngine {
   private loadConfig(): NostrConfig {
     const saved = readJSON<Partial<NostrConfig> | null>(STORAGE_KEYS.CONFIG, null);
     return {
-      mode: saved?.mode === 'live-relay' ? 'live-relay' : 'vault',
-      eventKind: saved?.eventKind === 4 || saved?.eventKind === 14 || saved?.eventKind === 30078 ? saved.eventKind : 14,
+      mode: saved?.mode === 'vault' ? 'vault' : 'live-relay',
+      eventKind: saved?.eventKind === 4 || saved?.eventKind === 14 || saved?.eventKind === 30078 ? saved.eventKind : 30078,
       relayTimeoutMs: typeof saved?.relayTimeoutMs === 'number' ? saved.relayTimeoutMs : 4500,
       maxVaultSize: typeof saved?.maxVaultSize === 'number' ? saved.maxVaultSize : 500,
       relays: Array.isArray(saved?.relays) && saved.relays.length
@@ -342,7 +342,8 @@ class NostrClientEngine {
   }
 
   private async deriveLocalIdentity(): Promise<void> {
-    const pubBytes = await hkdfDeriveBytes(this.seed, HKDF_PUBKEY_INFO, 32);
+    // Real secp256k1 BIP-340 x-only public key derived directly from 32-byte private key
+    const pubBytes = schnorr.getPublicKey(this.seed);
     this.pubkeyHex = bytesToHex(pubBytes);
     this.emit('identity-ready', this.getIdentity());
   }
@@ -402,18 +403,15 @@ class NostrClientEngine {
     return dec.decode(plainBuf);
   }
 
-  private async signLocalHmac(eventIdHex: string): Promise<string> {
-    const signBytes = await hkdfDeriveBytes(this.seed, HKDF_SIGN_INFO, 32);
-    const key = await crypto.subtle.importKey(
-      'raw',
-      toArrayBuffer(signBytes),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign'],
-    );
-    const sigA = new Uint8Array(await crypto.subtle.sign('HMAC', key, toArrayBuffer(enc.encode(`${eventIdHex}:r`))));
-    const sigB = new Uint8Array(await crypto.subtle.sign('HMAC', key, toArrayBuffer(enc.encode(`${eventIdHex}:s`))));
-    return `${bytesToHex(sigA)}${bytesToHex(sigB)}`;
+  private signLocalSchnorr(eventIdHex: string): string {
+    const idBytes = hexToBytes(eventIdHex);
+    const sigBytes = schnorr.sign(idBytes, this.seed);
+    // Self-verify BIP-340 Schnorr signature before returning
+    const pubBytes = hexToBytes(this.pubkeyHex);
+    if (!schnorr.verify(sigBytes, idBytes, pubBytes)) {
+      throw new Error('BIP-340 Schnorr signature self-verification failed.');
+    }
+    return bytesToHex(sigBytes);
   }
 
   public getIdentity(): NostrIdentitySnapshot {
@@ -424,12 +422,12 @@ class NostrClientEngine {
       ? 'custom-signer'
       : this.nip07Pubkey
         ? 'nip07'
-        : 'local-hkdf';
+        : 'local-schnorr-bip340';
     const sigMode = this.customSigner
       ? this.customSigner.name || 'custom-signer'
       : this.nip07Pubkey
         ? 'nip07-schnorr-bip340'
-        : 'local-hkdf-hmac256';
+        : 'secp256k1-schnorr-bip340';
     return {
       pubkeyHex: activePub,
       npub,
@@ -479,7 +477,7 @@ class NostrClientEngine {
     this.seed = fresh;
     this.nip07Pubkey = null;
     try {
-      window.localStorage.setItem(STORAGE_KEYS.SEED, bytesToHex(fresh));
+      window.localStorage.setItem(STORAGE_KEYS.SK_HEX, bytesToHex(fresh));
     } catch {
       // ignore
     }
@@ -669,10 +667,16 @@ class NostrClientEngine {
       : await this.encryptDefault(input.plaintext, input.roomId, peerPubkey);
 
     const createdAt = Math.floor(Date.now() / 1000);
+    const msgNonce = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    // Public-relay-accepted NIP-78 application-specific encrypted event (kind: 30078)
+    const eventKind = this.config.eventKind === 30078 || this.config.eventKind === 4 || this.config.eventKind === 14
+      ? this.config.eventKind
+      : 30078;
     const tags: string[][] = [
+      ['d', `lokachat:room:${input.roomId}:${msgNonce}`],
+      ['t', 'lokachat-e2ee'],
       ['p', peerPubkey],
-      ['d', input.roomId],
-      ['client', 'lokachat-monochrome'],
+      ['client', 'lokachat-studio'],
       ['cipher', cipherName],
       ['sender', input.senderName],
     ];
@@ -680,14 +684,14 @@ class NostrClientEngine {
     const unsigned = {
       pubkey,
       created_at: createdAt,
-      kind: this.config.eventKind,
+      kind: eventKind,
       tags,
       content: ciphertext,
     };
 
     let eventId = await computeNip01EventId(unsigned);
     let sig = '';
-    let sigMode = 'local-hkdf-hmac256';
+    let sigMode = 'secp256k1-schnorr-bip340';
 
     if (this.customSigner) {
       const signed = await this.customSigner.signEvent(unsigned);
@@ -700,7 +704,7 @@ class NostrClientEngine {
       sig = signed.sig;
       sigMode = 'nip07-schnorr-bip340';
     } else {
-      sig = await this.signLocalHmac(eventId);
+      sig = this.signLocalSchnorr(eventId);
     }
 
     const npub = encodeNpub(pubkey);
@@ -709,7 +713,7 @@ class NostrClientEngine {
       id: eventId,
       pubkey,
       created_at: createdAt,
-      kind: this.config.eventKind,
+      kind: eventKind,
       tags,
       content: ciphertext,
       sig,
