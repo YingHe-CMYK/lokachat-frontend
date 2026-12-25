@@ -673,6 +673,9 @@ export function MagicTvChannel({
                 const isOn = activeIds.includes(ex.id);
                 const isSpeaking = speakingSpeakerId === ex.id;
                 const displayName = isZh ? ex.name_zh : ex.name_en;
+                const shortCaption = isZh
+                  ? displayName.replace(/专家|架构师|合伙人|顾问/g, "").split("与")[0].slice(0, 4)
+                  : ex.initials;
                 return (
                   <button
                     key={ex.id}
@@ -685,7 +688,7 @@ export function MagicTvChannel({
                       {ex.initials}
                     </span>
                     <span className="stv-rail-caption">
-                      {displayName.slice(0, isZh ? 4 : 7)}
+                      {shortCaption}
                     </span>
                   </button>
                 );
