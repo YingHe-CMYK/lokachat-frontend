@@ -1,6 +1,7 @@
 import ExperienceIdentity from "./ExperienceIdentity";
 import TwinEntry from "./twin/TwinEntry";
 import TvClientApp from "./tv/TvClientApp";
+import { PrivyStudioBridge } from "./tv/PrivyStudioBridge";
 import { installTwinDiagnostics, TwinErrorBoundary } from "./twin/TwinDiagnostics";
 import Workspace from "./board/Board";
 import React, { useEffect, useState, useCallback } from "react";
@@ -456,8 +457,8 @@ createRoot(document.getElementById("root")!).render(
         ? <ExperienceIdentity />
         : location.pathname === "/design"
           ? <div className="h5-phone"><Workspace /></div>
-          : location.pathname === "/studio"
-            ? <TwinErrorBoundary><TvClientApp /></TwinErrorBoundary>
+          : location.pathname === "/studio" || location.pathname.startsWith("/studio/")
+            ? <TwinErrorBoundary><PrivyStudioBridge><TvClientApp /></PrivyStudioBridge></TwinErrorBoundary>
             : twinPage
               ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
               : <Bootstrap />

@@ -1,0 +1,24 @@
+{
+  "name": "LokaChat · Personal AI Studio",
+  "short_name": "LokaChat",
+  "description": "Architectural porcelain-white AI studio for cross-disciplinary breakthroughs, 2,174 verified founders, 46 real GitHub/HF Agents, and BIP-340 Nostr E2EE voice roundtables.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#0A0A0B",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

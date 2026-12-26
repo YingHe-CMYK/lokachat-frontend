@@ -1,18 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import {
+  hasAccountBackendConfigured,
+  saveAccountCompanion,
+  saveAccountUsername,
+  syncPrivyIdentityToPlatform,
+} from '../api/accountBridge';
+import { DIRECT_PROVIDER_PRESETS } from '../api/directLlm';
+import {
+  checkHealth,
+  readByokConfig,
+  readServerUrl,
   sendAuthCode,
   updateAuthTwin,
   verifyAuthCode,
+  writeByokConfig,
 } from '../api/platform';
+import { nostrClient } from '../nostr/nostrClient';
 import {
   IconArrowRight,
   IconCheck,
+  IconKey,
   IconLock,
   IconMail,
+  IconRefresh,
+  IconShield,
   IconSpark,
   LokaBrandMark,
 } from './Icons';
 import { ParticleOrb } from './ParticleOrb';
+import { usePrivyBridge } from './PrivyStudioBridge';
 
 export const JOURNEY_STORAGE_KEY = 'loka.web.journey.v1';
 
@@ -23,7 +39,10 @@ export interface LokaJourneyProfile {
   name: string; // 1:1 Twin name (compatible with ExperienceIdentity.tsx)
   twinId?: string;
   sessionToken?: string;
-  identityMode?: 'platform' | 'local' | 'privy';
+  nostrNpub?: string;
+  walletAddress?: string;
+  privyUserId?: string;
+  identityMode?: 'platform' | 'privy' | 'standalone';
   onboardedAt?: number;
 }
 
@@ -43,7 +62,15 @@ export function readJourneyProfile(): LokaJourneyProfile | null {
         name: parsed.name.trim(),
         twinId: typeof parsed.twinId === 'string' ? parsed.twinId : undefined,
         sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
-        identityMode: parsed.identityMode || 'platform',
+        nostrNpub: typeof parsed.nostrNpub === 'string' ? parsed.nostrNpub : undefined,
+        walletAddress: typeof parsed.walletAddress === 'string' ? parsed.walletAddress : undefined,
+        privyUserId: typeof parsed.privyUserId === 'string' ? parsed.privyUserId : undefined,
+        identityMode:
+          parsed.identityMode === 'privy'
+            ? 'privy'
+            : parsed.identityMode === 'standalone'
+              ? 'standalone'
+              : 'platform',
         onboardedAt: typeof parsed.onboardedAt === 'number' ? parsed.onboardedAt : Date.now(),
       };
     }
@@ -83,7 +110,6 @@ interface OnboardingGateProps {
 }
 
 export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) => {
-  // Check if user already signed in (has accountId) but hasn't named their Twin yet
   const [step, setStep] = useState<1 | 2>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -113,10 +139,31 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [codeFromBackend, setCodeFromBackend] = useState(true);
+  const [deliveryStatus, setDeliveryStatus] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const isStaticHostedStandalone =
+    typeof window !== 'undefined' &&
+    !readServerUrl() &&
+    /(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+
   const [error, setError] = useState('');
+  const [backendUnreachable, setBackendUnreachable] = useState(false);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(() =>
+    isStaticHostedStandalone ? false : null,
+  );
+  const [standaloneHandle, setStandaloneHandle] = useState('');
   const [privyReady, setPrivyReady] = useState(false);
+  // Optional fast API key setup inside Step 2
+  const [quickApiOpen, setQuickApiOpen] = useState(false);
+  const [quickPresetId, setQuickPresetId] = useState<string>('openai');
+  const [quickApiKey, setQuickApiKey] = useState<string>(() => readByokConfig().apiKey);
+
+  const privy = usePrivyBridge();
+  const [acctConnectOpen, setAcctConnectOpen] = useState(false);
+  const [acctUrlInput, setAcctUrlInput] = useState<string>(() => privy.accountServerUrl);
+  const [acctPrivyIdInput, setAcctPrivyIdInput] = useState<string>(() => privy.privyAppIdOverride);
+  const [acctConnecting, setAcctConnecting] = useState(false);
+  const [acctConnectMsg, setAcctConnectMsg] = useState('');
 
   // Verified session data carried into Step 2
   const [verifiedAccount, setVerifiedAccount] = useState<{
@@ -124,7 +171,10 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     email: string;
     username?: string;
     sessionToken?: string;
-    identityMode: 'platform' | 'local';
+    nostrNpub?: string;
+    walletAddress?: string;
+    privyUserId?: string;
+    identityMode?: 'platform' | 'standalone' | 'privy';
   } | null>(() => {
     try {
       const raw = window.localStorage.getItem(JOURNEY_STORAGE_KEY);
@@ -136,7 +186,15 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             email: parsed.email || '',
             username: parsed.username,
             sessionToken: parsed.sessionToken,
-            identityMode: parsed.identityMode === 'local' ? 'local' : 'platform',
+            nostrNpub: parsed.nostrNpub,
+            walletAddress: parsed.walletAddress,
+            privyUserId: parsed.privyUserId,
+            identityMode:
+              parsed.identityMode === 'privy'
+                ? 'privy'
+                : parsed.identityMode === 'standalone'
+                  ? 'standalone'
+                  : 'platform',
           };
         }
       }
@@ -156,26 +214,122 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
   });
 
-  // Check if Privy cloud auth is configured (/api/config -> { ready: true })
   useEffect(() => {
+    if (isStaticHostedStandalone) {
+      setBackendOnline(false);
+      return;
+    }
     let alive = true;
-    fetch('/api/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg: { ready?: boolean } | null) => {
-        if (alive && cfg?.ready === true) {
-          setPrivyReady(true);
-        }
-      })
-      .catch(() => {
-        // leave false
-      });
+    void checkHealth().then((h) => {
+      if (!alive) return;
+      setBackendOnline(h.ok);
+      if (h.ok) {
+        fetch('/api/config')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((cfg: { ready?: boolean } | null) => {
+            if (alive && cfg?.ready === true) {
+              setPrivyReady(true);
+            }
+          })
+          .catch(() => {});
+      }
+    });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [isStaticHostedStandalone]);
 
-  const handleSendCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // React cleanly when Privy completes authentication & hydration (:8780 + embedded wallet + platform sync)
+  useEffect(() => {
+    const hydrated = privy.privyHydratedProfile;
+    if (!hydrated) return;
+
+    if (hydrated.twinName && hydrated.twinName.trim()) {
+      const completeProfile: LokaJourneyProfile = {
+        accountId: hydrated.accountId,
+        email: hydrated.email,
+        username: hydrated.username,
+        name: hydrated.twinName.trim(),
+        twinId: hydrated.twinId || `twin_${hydrated.accountId}`,
+        sessionToken: hydrated.sessionToken,
+        nostrNpub: hydrated.nostrNpub,
+        walletAddress: hydrated.walletAddress,
+        privyUserId: hydrated.privyUserId,
+        identityMode: 'privy',
+        onboardedAt: Date.now(),
+      };
+      writeJourneyProfile(completeProfile);
+      onComplete(completeProfile);
+      return;
+    }
+
+    // Companion / Twin not yet named -> land cleanly on Step 2 ("Name your 1:1 Twin")!
+    setVerifiedAccount({
+      accountId: hydrated.accountId,
+      email: hydrated.email || '',
+      username: hydrated.username,
+      sessionToken: hydrated.sessionToken,
+      nostrNpub: hydrated.nostrNpub,
+      walletAddress: hydrated.walletAddress,
+      privyUserId: hydrated.privyUserId,
+      identityMode: 'privy',
+    });
+    setStep(2);
+  }, [onComplete, privy.privyHydratedProfile]);
+
+  const handleStartStandalone = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
+      await nostrClient.ensureReady();
+      const id = nostrClient.getIdentity();
+      const rawHandle = (standaloneHandle || email).trim();
+      const isEmail = rawHandle.includes('@');
+      const username = isEmail
+        ? rawHandle.split('@')[0]
+        : rawHandle || `founder_${id.pubkeyHex.slice(0, 6)}`;
+      const acct = {
+        accountId: `local_${id.pubkeyHex.slice(0, 12)}`,
+        email: isEmail ? rawHandle.toLowerCase() : '',
+        username,
+        nostrNpub: id.npub,
+        identityMode: 'standalone' as const,
+      };
+      setVerifiedAccount(acct);
+      try {
+        window.localStorage.setItem(
+          JOURNEY_STORAGE_KEY,
+          JSON.stringify({
+            accountId: acct.accountId,
+            email: acct.email,
+            username: acct.username,
+            nostrNpub: acct.nostrNpub,
+            identityMode: 'standalone',
+          }),
+        );
+      } catch {
+        // ignore
+      }
+      setStep(2);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendCode = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const cleanEmail = email.trim();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setError('Please enter a valid email address.');
@@ -183,15 +337,17 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
       const res = await sendAuthCode(cleanEmail);
       if (!res.ok) {
-        setError(res.message || 'Could not send verification code. Please retry.');
+        setBackendUnreachable(!res.fromBackend);
+        setError(res.error || 'Could not send verification code. Please retry.');
         return;
       }
       setCodeSent(true);
       setDevCode(res.devCode || null);
-      setCodeFromBackend(res.fromBackend);
+      setDeliveryStatus(res.deliveryStatus || '');
     } finally {
       setBusy(false);
     }
@@ -206,9 +362,25 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
-      const res = await verifyAuthCode(email, cleanCode);
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
+      await nostrClient.ensureReady();
+      const nostrPubkey = nostrClient.getIdentity().pubkeyHex;
+      const res = await verifyAuthCode(email, cleanCode, nostrPubkey);
       if (!res.ok) {
+        setBackendUnreachable(!res.fromBackend);
         setError(res.error || 'Verification failed. Please retry.');
         return;
       }
@@ -217,11 +389,9 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
         email: res.email,
         username: res.username || res.email.split('@')[0],
         sessionToken: res.sessionToken,
-        identityMode: (res.fromBackend ? 'platform' : 'local') as 'platform' | 'local',
       };
       setVerifiedAccount(acct);
 
-      // Persist partial sign-in state immediately so Step 2 survives refresh
       try {
         window.localStorage.setItem(
           JOURNEY_STORAGE_KEY,
@@ -230,7 +400,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             email: acct.email,
             username: acct.username,
             sessionToken: acct.sessionToken,
-            identityMode: acct.identityMode,
+            identityMode: 'platform',
           }),
         );
       } catch {
@@ -253,29 +423,142 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       setError('Give your 1:1 AI Twin a name to continue.');
       return;
     }
+    if (!verifiedAccount?.accountId) {
+      setError('Session expired — please sign in again.');
+      setStep(1);
+      return;
+    }
     setBusy(true);
     setError('');
+    setBackendUnreachable(false);
     try {
-      const acct = verifiedAccount || {
-        accountId: `local_${Date.now().toString(36)}`,
-        email: email.trim() || 'founder@lokachat.ai',
-        username: (email.trim() || 'founder').split('@')[0],
-        identityMode: 'local' as const,
-      };
+      // If user optionally plugged in an API key right inside Step 2, save it live immediately!
+      const chosenPreset =
+        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
+      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
+        writeByokConfig({
+          provider: chosenPreset.provider,
+          apiKey: quickApiKey.trim(),
+          baseUrl: chosenPreset.baseUrl,
+          model: chosenPreset.model,
+        });
+      }
+
+      await nostrClient.ensureReady();
+      const id = nostrClient.getIdentity();
+      const nostrPubkey = id.pubkeyHex;
+
+      // Unified Privy flow: sync Twin name to :8780 Account Backend (/api/me & /api/companion)
+      // + loka-platform (/api/v1/auth/privy-sync) + local LokaJourneyProfile!
+      if (verifiedAccount.identityMode === 'privy') {
+        const privyToken = await privy.getPrivyToken();
+        const resolvedUsername =
+          verifiedAccount.username ||
+          (verifiedAccount.email ? verifiedAccount.email.split('@')[0] : cleanName.toLowerCase());
+        let resolvedTwinId = `twin_${verifiedAccount.accountId}`;
+        let resolvedAccountId = verifiedAccount.accountId;
+        let resolvedSessionToken = verifiedAccount.sessionToken;
+
+        if (privyToken && hasAccountBackendConfigured()) {
+          try {
+            await saveAccountUsername(privyToken, resolvedUsername);
+          } catch {
+            // username may already be set on :8780
+          }
+          try {
+            const comp = await saveAccountCompanion(privyToken, cleanName);
+            if (comp.companion?.ai_id) resolvedTwinId = comp.companion.ai_id;
+          } catch {
+            // :8780 optional when using direct Privy App ID override
+          }
+        }
+
+        const platformSync = await syncPrivyIdentityToPlatform({
+          privy_user_id: verifiedAccount.privyUserId || verifiedAccount.accountId,
+          email: verifiedAccount.email || undefined,
+          wallet_address: verifiedAccount.walletAddress || privy.privyWalletAddress || undefined,
+          username: resolvedUsername,
+          twin_name: cleanName,
+          nostr_npub: id.npub,
+          access_token: privyToken || undefined,
+        });
+        if (platformSync.ok) {
+          if (platformSync.accountId) resolvedAccountId = platformSync.accountId;
+          if (platformSync.sessionToken) resolvedSessionToken = platformSync.sessionToken;
+          if (platformSync.twinId) resolvedTwinId = platformSync.twinId;
+        }
+
+        const finalProfile: LokaJourneyProfile = {
+          accountId: resolvedAccountId,
+          email: verifiedAccount.email || undefined,
+          username: resolvedUsername,
+          name: cleanName,
+          twinId: resolvedTwinId,
+          sessionToken: resolvedSessionToken,
+          nostrNpub: id.npub,
+          walletAddress: verifiedAccount.walletAddress || privy.privyWalletAddress || undefined,
+          privyUserId: verifiedAccount.privyUserId || privy.privyUserId || undefined,
+          identityMode: 'privy',
+          onboardedAt: Date.now(),
+        };
+        writeJourneyProfile(finalProfile);
+        onComplete(finalProfile);
+        return;
+      }
+
+      if (verifiedAccount.identityMode === 'standalone' || backendOnline === false) {
+        const finalProfile: LokaJourneyProfile = {
+          accountId: verifiedAccount.accountId,
+          email: verifiedAccount.email || undefined,
+          username: verifiedAccount.username,
+          name: cleanName,
+          twinId: `twin_${verifiedAccount.accountId}`,
+          nostrNpub: verifiedAccount.nostrNpub || id.npub,
+          identityMode: 'standalone',
+          onboardedAt: Date.now(),
+        };
+        writeJourneyProfile(finalProfile);
+        onComplete(finalProfile);
+        return;
+      }
+
       const res = await updateAuthTwin(cleanName, {
-        sessionToken: acct.sessionToken,
-        accountId: acct.accountId,
-        email: acct.email,
+        sessionToken: verifiedAccount.sessionToken,
+        accountId: verifiedAccount.accountId,
+        email: verifiedAccount.email,
+        nostrPubkey,
       });
+      if (!res.ok) {
+        if (!res.fromBackend) {
+          // Backend went offline mid-step -> save cleanly as local Nostr standalone profile
+          const fallbackProfile: LokaJourneyProfile = {
+            accountId: verifiedAccount.accountId,
+            email: verifiedAccount.email || undefined,
+            username: verifiedAccount.username,
+            name: cleanName,
+            twinId: `twin_${verifiedAccount.accountId}`,
+            nostrNpub: id.npub,
+            identityMode: 'standalone',
+            onboardedAt: Date.now(),
+          };
+          writeJourneyProfile(fallbackProfile);
+          onComplete(fallbackProfile);
+          return;
+        }
+        setBackendUnreachable(false);
+        setError(res.error || 'Could not persist Twin name to backend.');
+        return;
+      }
 
       const finalProfile: LokaJourneyProfile = {
-        accountId: res.accountId || acct.accountId,
-        email: acct.email,
-        username: acct.username,
+        accountId: res.accountId || verifiedAccount.accountId,
+        email: verifiedAccount.email,
+        username: verifiedAccount.username,
         name: res.twinName || cleanName,
         twinId: res.twinId,
-        sessionToken: acct.sessionToken,
-        identityMode: acct.identityMode,
+        sessionToken: verifiedAccount.sessionToken,
+        nostrNpub: id.npub,
+        identityMode: 'platform',
         onboardedAt: Date.now(),
       };
       writeJourneyProfile(finalProfile);
@@ -287,6 +570,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
   const previewName = twinDraft.trim() || 'Your Twin';
   const previewMonogram = previewName.slice(0, 2).toUpperCase();
+  const isDevModeDelivery = deliveryStatus === 'dev_mode_no_email_provider';
 
   return (
     <div className="tv-root tv-onboard-backdrop" data-tone="porcelain">
@@ -306,45 +590,211 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           </div>
         </div>
 
-        {/* ==================== STEP 01: SIGN IN / REGISTER ==================== */}
+        {/* ==================== STEP 01: PRIVY / SERVER / STANDALONE SIGN IN ==================== */}
         {step === 1 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
-              <div className="tv-eyebrow">Step 01 · Sign In / Register</div>
+              <div className="tv-eyebrow">
+                {privy.privyConfigured
+                  ? 'Step 01 · Email & Embedded Wallet (Privy)'
+                  : backendOnline === false
+                    ? 'Step 01 · Standalone Mode (Local Nostr Identity)'
+                    : 'Step 01 · Sign In or Start Standalone'}
+              </div>
               <h1>Claim your encrypted workspace.</h1>
               <p>
-                Sign in with your email to initialize your personal Nostr vault and create your 1:1 AI Twin.
+                {privy.privyConfigured
+                  ? 'Sign in with your email to initialize your Privy embedded wallet, Account Backend sync, and 1:1 AI Twin.'
+                  : backendOnline === false
+                    ? 'Run 100% standalone with a local secp256k1 Nostr identity + your own LLM API key. No backend server required.'
+                    : 'Sign in with email for SQLite server sync, or launch immediately in standalone mode with your own API key.'}
               </p>
             </div>
 
-            {!codeSent ? (
-              <form className="tv-stack" onSubmit={(e) => void handleSendCode(e)}>
+            {privy.privyConfigured ? (
+              <div className="tv-stack">
+                <button
+                  type="button"
+                  className="tv-btn-primary tv-btn-lg tv-btn-full"
+                  disabled={!privy.privyReady || privy.privySyncing || busy}
+                  onClick={() => privy.loginWithPrivy()}
+                >
+                  <IconShield size={14} />
+                  <span>
+                    {privy.privySyncing
+                      ? 'Syncing Privy Wallet & Twin…'
+                      : !privy.privyReady
+                        ? 'Initializing Privy…'
+                        : 'Sign in with Email & Embedded Wallet (Privy)'}
+                  </span>
+                  <IconArrowRight size={14} />
+                </button>
+
+                <div className="tv-onboard-divider">
+                  <span>or run standalone without account</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="tv-btn-ghost tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={13} />
+                  <span>Start Standalone (Local Nostr Identity)</span>
+                </button>
+              </div>
+            ) : backendOnline === false ? (
+              <div className="tv-stack">
                 <label className="tv-field">
-                  <span>Email address</span>
+                  <span>Display name or email (optional)</span>
                   <input
-                    type="email"
+                    type="text"
                     className="tv-input"
-                    required
                     autoFocus
-                    autoComplete="email"
-                    placeholder="you@domain.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="e.g. Alex or you@domain.com"
+                    value={standaloneHandle}
+                    onChange={(e) => setStandaloneHandle(e.target.value)}
                   />
                 </label>
 
-                {error && (
-                  <div className="tv-onboard-error" role="alert">
-                    {error}
-                  </div>
-                )}
-
-                <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                  <IconMail size={14} />
-                  <span>{busy ? 'Sending code…' : 'Send Code'}</span>
+                <button
+                  type="button"
+                  className="tv-btn-primary tv-btn-lg tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={14} />
+                  <span>{busy ? 'Generating Nostr Identity…' : 'Start Standalone (Local Nostr Identity)'}</span>
                   <IconArrowRight size={14} />
                 </button>
-              </form>
+
+                <div className="tv-onboard-dev-notice">
+                  Local BIP-340 Nostr Identity · Standalone — keys stay on your device; connect any LLM API key inside <strong>Models &amp; API</strong>.
+                </div>
+
+                {/* Subtle collapsible connector for :8780 Account Server / Privy App ID */}
+                <div className="tv-onboard-quick-api">
+                  <button
+                    type="button"
+                    className="tv-link-btn"
+                    onClick={() => {
+                      setAcctConnectOpen((o) => !o);
+                      setAcctConnectMsg('');
+                    }}
+                  >
+                    {acctConnectOpen
+                      ? 'Hide Account Server (:8780 / Privy)'
+                      : 'Connect Account Server (:8780 / Privy)'}
+                  </button>
+                  {acctConnectOpen && (
+                    <div className="tv-stack" style={{ marginTop: 8 }}>
+                      <label className="tv-field">
+                        <span>Account Server URL (:8780)</span>
+                        <input
+                          type="url"
+                          className="tv-input"
+                          placeholder="http://127.0.0.1:8780 or https://account.yourdomain.com"
+                          value={acctUrlInput}
+                          onChange={(e) => setAcctUrlInput(e.target.value)}
+                        />
+                      </label>
+                      <label className="tv-field">
+                        <span>Or Direct Privy App ID (optional)</span>
+                        <input
+                          type="text"
+                          className="tv-input"
+                          placeholder="cl... (optional override)"
+                          value={acctPrivyIdInput}
+                          onChange={(e) => setAcctPrivyIdInput(e.target.value)}
+                        />
+                      </label>
+                      {acctConnectMsg && <div className="tv-caption">{acctConnectMsg}</div>}
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-sm"
+                        disabled={acctConnecting || (!acctUrlInput.trim() && !acctPrivyIdInput.trim())}
+                        onClick={async () => {
+                          setAcctConnecting(true);
+                          setAcctConnectMsg('');
+                          try {
+                            const ok = await privy.reconnectAccountServer(
+                              acctUrlInput.trim(),
+                              acctPrivyIdInput.trim(),
+                            );
+                            setAcctConnectMsg(
+                              ok
+                                ? 'Connected — Privy Email & Embedded Wallet ready!'
+                                : 'Could not load /api/config (check server URL or CORS).',
+                            );
+                          } finally {
+                            setAcctConnecting(false);
+                          }
+                        }}
+                      >
+                        <IconShield size={12} />
+                        <span>{acctConnecting ? 'Connecting…' : 'Connect'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : !codeSent ? (
+              <div className="tv-stack">
+                <form className="tv-stack" onSubmit={(e) => void handleSendCode(e)}>
+                  <label className="tv-field">
+                    <span>Email address (Loka Server sync)</span>
+                    <input
+                      type="email"
+                      className="tv-input"
+                      required
+                      autoFocus
+                      autoComplete="email"
+                      placeholder="you@domain.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
+
+                  {error && (
+                    <div className="tv-onboard-error" role="alert">
+                      <div className="tv-row-between">
+                        <span>{error}</span>
+                        {backendUnreachable && (
+                          <button
+                            type="button"
+                            className="tv-btn-ghost tv-btn-xs"
+                            onClick={() => void handleSendCode()}
+                          >
+                            <IconRefresh size={11} />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
+                    <IconMail size={14} />
+                    <span>{busy ? 'Sending code…' : 'Send Code'}</span>
+                    <IconArrowRight size={14} />
+                  </button>
+                </form>
+
+                <div className="tv-onboard-divider">
+                  <span>or run without server</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="tv-btn-ghost tv-btn-full"
+                  disabled={busy}
+                  onClick={() => void handleStartStandalone()}
+                >
+                  <IconKey size={13} />
+                  <span>Start Standalone (Local Nostr Identity)</span>
+                </button>
+              </div>
             ) : (
               <form className="tv-stack" onSubmit={(e) => void handleVerify(e)}>
                 <div className="tv-onboard-email-pill">
@@ -356,12 +806,24 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                       setCodeSent(false);
                       setCode('');
                       setDevCode(null);
+                      setDeliveryStatus('');
                       setError('');
                     }}
                   >
                     Change
                   </button>
                 </div>
+
+                {isDevModeDelivery ? (
+                  <div className="tv-onboard-dev-notice">
+                    Local Dev Mode · No email provider configured (set <code>RESEND_API_KEY</code> or{' '}
+                    <code>SMTP_HOST</code> for real email delivery).
+                  </div>
+                ) : deliveryStatus ? (
+                  <div className="tv-onboard-dev-notice is-sent">
+                    Verification email sent via {deliveryStatus === 'sent_via_resend' ? 'Resend' : 'SMTP'}.
+                  </div>
+                ) : null}
 
                 <div className="tv-field">
                   <div className="tv-row-between">
@@ -374,11 +836,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                           setCode(devCode);
                           setError('');
                         }}
-                        title="Click to autofill verification code"
+                        title="Click to autofill dev verification code"
                       >
                         <IconSpark size={11} />
                         <span>
-                          {codeFromBackend ? 'Dev code' : 'Local code'}: <code>{devCode}</code>
+                          Dev code: <code>{devCode}</code>
                         </span>
                       </button>
                     )}
@@ -413,7 +875,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <div className="tv-onboard-foot">
               <span className="tv-onboard-trust">
                 <IconLock size={12} />
-                <span>Local AES-256-GCM &amp; Nostr E2EE ready</span>
+                <span>
+                  {backendOnline === false
+                    ? 'Local WebCrypto Nostr Identity · Direct API Ready'
+                    : 'HMAC-SHA256 OTP · Local Nostr E2EE'}
+                </span>
               </span>
               {privyReady && (
                 <a className="tv-link-subtle" href="/?identity">
@@ -435,12 +901,10 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               </p>
             </div>
 
-            {/* Centered 64px Fluid Particle Orb */}
             <div className="tv-onboard-orb-wrap">
               <ParticleOrb size={64} speaking={Boolean(twinDraft.trim())} label="Your 1:1 AI Twin Core" />
             </div>
 
-            {/* Live-Updating Porcelain Twin Nameplate Preview Card */}
             <div className="tv-twin-plate" aria-live="polite">
               <div className="tv-twin-plate-avatar">
                 <span>{previewMonogram}</span>
@@ -454,7 +918,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   </span>
                 </div>
                 <div className="tv-twin-plate-sub">
-                  Trained by {verifiedAccount?.email || email || 'you'} · Voice &amp; Nostr E2EE active
+                  {verifiedAccount?.identityMode === 'privy'
+                    ? `Privy Embedded Wallet${verifiedAccount.walletAddress ? ` · ${verifiedAccount.walletAddress.slice(0, 6)}…${verifiedAccount.walletAddress.slice(-4)}` : ''} · ${verifiedAccount.email || 'Verified'}`
+                    : verifiedAccount?.identityMode === 'standalone'
+                      ? `Local Nostr Identity · Standalone (${verifiedAccount.nostrNpub?.slice(0, 14) || verifiedAccount.accountId}…)`
+                      : `Owned by ${verifiedAccount?.email || email} · Persisted to SQLite`}
                 </div>
               </div>
             </div>
@@ -477,7 +945,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 />
               </label>
 
-              {/* Quick Inspiration Chips */}
               <div className="tv-onboard-chips" role="group" aria-label="Suggested twin names">
                 {TWIN_SUGGESTIONS.map((suggestion) => (
                   <button
@@ -499,6 +966,54 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   {error}
                 </div>
               )}
+
+              {/* Optional Collapsible 15-Second API Key Setup */}
+              <div className="tv-onboard-quick-api">
+                <button
+                  type="button"
+                  className="tv-link-btn"
+                  onClick={() => setQuickApiOpen((o) => !o)}
+                >
+                  {quickApiOpen
+                    ? 'Hide Model API Key'
+                    : 'Plug in Model API Key (Optional — or set later in Models)'}
+                </button>
+                {quickApiOpen && (
+                  <div className="tv-stack" style={{ marginTop: 8 }}>
+                    <div className="tv-grid-2">
+                      <label className="tv-field">
+                        <span>Provider</span>
+                        <select
+                          className="tv-input"
+                          value={quickPresetId}
+                          onChange={(e) => setQuickPresetId(e.target.value)}
+                        >
+                          {DIRECT_PROVIDER_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.model})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="tv-field">
+                        <span>API Key (browser-only)</span>
+                        <input
+                          type="password"
+                          className="tv-input"
+                          placeholder={
+                            (
+                              DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) ||
+                              DIRECT_PROVIDER_PRESETS[0]
+                            ).placeholder
+                          }
+                          value={quickApiKey}
+                          onChange={(e) => setQuickApiKey(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
                 <IconSpark size={14} />
